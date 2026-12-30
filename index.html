@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ponte JBL: Encore + PartyLight Stick</title>
+<style>
+:root{--bg:#14110f;--card:#1f1a17;--line:#3a312b;--tx:#f6efe8;--mut:#b9aca0;--ac:#ff6a1a;--ok:#63d08a;--bad:#ff8577;--now:#ff6a1a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,"Segoe UI",sans-serif}
+main{max-width:760px;margin:auto;padding:24px 16px 60px}
+h1{font-size:1.6rem;line-height:1.2;margin:0 0 4px}
+h2{font-size:1.05rem;margin:0 0 10px}
+p{margin:0 0 12px}.mut{color:var(--mut);font-size:.92rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:14px}
+.bar{height:8px;border-radius:4px;background:var(--now);margin:14px 0 0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button{font:inherit;color:var(--tx);background:#2c2521;border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-height:44px;cursor:pointer}
+button:hover{border-color:var(--ac)}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+button.main,button[aria-pressed=true]{background:var(--ac);border-color:var(--ac);color:#1b0d04;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.cor{width:44px;height:44px;padding:0;border-radius:50%}
+.dev{display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
+.dev small{color:var(--mut);display:block}.ok{color:var(--ok)}.bad{color:var(--bad)}
+label{display:block;margin:8px 0}input[type=range]{width:100%;accent-color:var(--ac)}
+input[type=color]{width:60px;height:44px;border:1px solid var(--line);border-radius:8px;background:none}
+#aviso{border-color:var(--bad)}[hidden]{display:none!important}
+pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Consolas,monospace;max-height:300px;overflow:auto;margin:10px 0 0;color:var(--mut)}
+.nivel{height:10px;border-radius:5px;background:#2c2521;overflow:hidden;margin:10px 0}.nivel i{display:block;height:100%;width:0;background:var(--ac)}
+</style>
+</head>
+<body><main>
+<h1>PartyBox Encore + PartyLight Stick</h1>
+<p class="mut">Ferramenta não oficial. Ela se conecta aos dois aparelhos e manda as luzes mudarem juntas.</p>
+<div class="bar" id="agora"></div>
+
+<section id="aviso" hidden role="alert"></section>
+
+<section>
+<h2>1. Conectar</h2>
+<p class="mut">Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<div class="row"><button class="main" id="addCaixa">Conectar a Encore</button><button class="main" id="addStick">Conectar o Stick</button></div>
+<label class="mut"><input type="checkbox" id="todos"> Mostrar todos os aparelhos Bluetooth (use se o seu não aparecer)</label>
+<div id="lista"></div>
+</section>
+
+<section>
+<h2>2. Escolher como sincronizar</h2>
+<div class="row" id="modos">
+<button data-modo="manual" aria-pressed="true">Cor e efeito</button>
+<button data-modo="espelho" aria-pressed="false">Stick copia a Encore</button>
+<button data-modo="musica" aria-pressed="false">Ritmo da música</button>
+<button data-modo="festa" aria-pressed="false">Modo festa</button>
+</div>
+
+<div data-painel="manual">
+<p class="mut" style="margin-top:12px">A cor escolhida vai para todos os aparelhos conectados.</p>
+<div class="row" id="cores"></div>
+<div class="row" style="margin-top:10px"><label for="livre" style="margin:0">Outra cor</label><input type="color" id="livre" value="#ff6a1a"></div>
+<div class="row" style="margin-top:10px"><button id="salvar">Salvar esta cor</button><button id="limpar" hidden>Apagar cores salvas</button></div>
+<div class="row" id="minhas" style="margin-top:10px"></div>
+<p style="margin:14px 0 8px">Efeito</p><div class="row" id="efeitos"></div>
+</div>
+
+<div data-painel="espelho" hidden>
+<p class="mut" style="margin-top:12px">A página lê a luz da Encore e repete no Stick. Troque o efeito pelo botão da própria caixa. É experimental: talvez a Encore não informe a luz dela.</p>
+<p id="estEspelho" role="status"></p>
+</div>
+
+<div data-painel="festa" hidden>
+<p class="mut" style="margin-top:12px">Troca a cor de todos sozinho, no intervalo escolhido.</p>
+<label>Nova cor a cada <b id="segs">3</b> s<input type="range" id="inter" min="0.5" max="15" step="0.5" value="3"></label>
+</div>
+
+<div data-painel="musica" hidden>
+<p class="mut" style="margin-top:12px">O microfone deste aparelho ouve os graves e troca a cor na batida. O som não é gravado nem enviado. Deixe esta aba visível.</p>
+<div class="nivel"><i id="nivel"></i></div>
+<label>Sensibilidade<input type="range" id="sens" min="1" max="10" value="6"></label>
+<p id="estMusica" role="status"></p>
+</div>
+</section>
+
+<section>
+<label style="margin:0"><input type="checkbox" id="soMinhas"> Usar só as minhas cores salvas no ritmo e na festa</label>
+</section>
+
+<section>
+<h2>Ajustes do Stick</h2>
+<label>Intensidade<input type="range" id="intens" min="0" max="100" value="80"></label>
+<label>Velocidade<input type="range" id="veloc" min="0" max="100" value="50"></label>
+</section>
+
+<section>
+<h2>Diagnóstico</h2>
+<p class="mut">Faz só leituras e mostra o que cada aparelho aceita. O endereço e o número de série ficam ocultos no relatório.</p>
+<div class="row"><button id="diag">Gerar relatório</button><button id="copiar" hidden>Copiar relatório</button></div>
+<pre id="rel" hidden></pre>
+<details style="margin-top:10px"><summary>Registro técnico</summary><pre id="log"></pre></details>
+</section>
+</main>
+<script>
+'use strict';
+/* Protocolo: AA <cmd> <tam> <dados>, sem checksum.
+   Referências (MIT): BaggaBruh/jbl-partybox-ha e pauci/ha-jbl-partybox. */
+const UU = n => `65786365-6c70-6f69-6e74-2e636f6d${n}`;
+const SERVICO = UU('0000'), RX = UU('0001'), TX = UU('0002');
+const EFEITOS = {1:'Rock',2:'Neon',3:'Club',4:'Flow',5:'Ripple',6:'Cross',7:'Flash',8:'Cor fixa',9:'Loop',10:'Bounce',11:'Trim',12:'Switch',13:'Freeze'};
+const EFEITOS_STICK = [2,8,9,10,11,12,13];
+const CORES = {Vermelho:'#ff0000',Laranja:'#ff6400',Amarelo:'#ffd200',Verde:'#00ff28',Ciano:'#00dcff',Azul:'#0032ff',Roxo:'#8c00ff',Rosa:'#ff0090',Branco:'#ffffff'};
+const $ = s => document.querySelector(s);
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const hex = b => [...b].map(x => x.toString(16).padStart(2,'0')).join(' ').toUpperCase();
+const quadro = (cmd, dados=[]) => Uint8Array.from([0xAA, cmd, dados.length, ...dados]);
+const rgbDe = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16));
+const qEfeito = p => quadro(0x33, [0, 0x31, 1, p]);
+const qCor = c => quadro(0x33, [0, 0x36, 1, 1, 0x32, 3, ...c]);
+const qValor = (t, v) => quadro(0x33, [0, t, 1, v]);
+function campos(d, i=1) { const o = {}; while (i+2 <= d.length) { const n = d[i+1]; o[d[i]] = [...d.slice(i+2, i+2+n)]; i += 2+n; } return o; }
+
+const linhas = [];
+function log(t) { linhas.push(new Date().toTimeString().slice(0,8)+' '+t); if (linhas.length > 300) linhas.shift(); $('#log').textContent = linhas.join('\n'); }
+function aviso(t) { $('#aviso').hidden = !t; $('#aviso').textContent = t || ''; }
+
+class Aparelho {
+  constructor(bt, tipo) { this.bt = bt; this.tipo = tipo; this.nome = bt.name || (tipo === 'stick' ? 'PartyLight Stick' : 'PartyBox');
+    this.buf = []; this.esperas = []; this.fila = new Map(); this.estado = 'conectando'; this.luz = null; this.efeitos = null; this.trava = Promise.resolve(); this.fim = false; this.ger = 0;
+    bt.addEventListener('gattserverdisconnected', () => this.caiu()); }
+  async conectar() {
+    const ger = ++this.ger;
+    this.buf = []; this.muda('conectando');
+    const srv = await this.bt.gatt.connect();
+    const s = await srv.getPrimaryService(SERVICO);
+    this.tx = await s.getCharacteristic(TX);
+    let rx = await s.getCharacteristic(RX).catch(() => null);
+    if (!rx || !(rx.properties.notify || rx.properties.indicate)) rx = this.tx;
+    if (this.rx) this.rx.removeEventListener('characteristicvaluechanged', this.ouvir);
+    this.ouvir = e => { const v = e.target.value; this.recebe(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); };
+    rx.addEventListener('characteristicvaluechanged', this.ouvir); this.rx = rx;
+    await rx.startNotifications();
+    // Modelos antigos ignoram os primeiros comandos: insiste até responder.
+    let info = null;
+    for (let i = 0; i < 8 && !info && this.bt.gatt.connected; i++) info = await this.pede(0x11, [], 0x12, 1000);
+    if (ger !== this.ger || this.fim) return;
+    if (!this.bt.gatt.connected) throw new Error('a conexão caiu');
+    this.info = info ? campos(info) : null;
+    await this.lerLuz();
+    clearInterval(this.bat); this.bat = setInterval(() => this.escreve(quadro(0xEA)).catch(() => {}), 5000);
+    this.muda(info ? 'pronto' : 'mudo');
+  }
+  muda(e) { this.estado = e; log(`${this.nome}: ${e}`); desenha(); }
+  async caiu() {
+    clearInterval(this.bat); this.esperas.splice(0).forEach(w => w.fn(null)); this.fila.clear();
+    if (this.fim || this.estado === 'conectando' || this.estado === 'reconectando') return;
+    for (let i = 0; i < 5 && !this.fim; i++) { this.muda('reconectando'); await espera(1500*(i+1)); if (this.fim) return;
+      try { this.estado = 'conectando'; await this.conectar(); return; } catch (e) { log(`${this.nome}: ${e.message}`); } }
+    if (!this.fim) this.muda('desconectado');
+  }
+  sair() { this.fim = true; clearInterval(this.bat); if (this.bt.gatt.connected) this.bt.gatt.disconnect(); }
+  recebe(b) {
+    this.buf.push(...b);
+    while (this.buf.length) {
+      if (this.buf[0] !== 0xAA) { this.buf.shift(); continue; }
+      if (this.buf.length < 3 || this.buf.length < 3+this.buf[2]) return;
+      const q = this.buf.splice(0, 3+this.buf[2]), cmd = q[1], d = q.slice(3);
+      if (cmd !== 0x12) log(`← ${this.nome}: ${hex(q)}`);   // 0x12 traz série e endereço
+      if (cmd === 0x32) this.leLuz(d);
+      const i = this.esperas.findIndex(w => cmd === w.resp || (cmd === 0 && d[0] === w.cmd && (w.resp === 0 || d[1] !== 0)));
+      if (i >= 0) { const w = this.esperas.splice(i, 1)[0]; w.fn(cmd === 0 && w.resp !== 0 ? null : d); }
+    }
+  }
+  leLuz(d) { const c = campos(d), l = {...(this.luz || {})};
+    if (c[0x31]?.length === 1) l.efeito = c[0x31][0];
+    if (c[0x32]?.length === 3) l.cor = c[0x32];
+    if (c[0x99]?.length === 1) l.ligada = c[0x99][0] !== 0;
+    if (c[0x4A]?.length) this.efeitos = c[0x4A];
+    if (l.efeito === undefined && !l.cor) return;
+    this.luz = l; if (this.tipo === 'caixa') espelhar(l); }
+  async escreve(b) {
+    if (b[1] !== 0xEA) log(`→ ${this.nome}: ${hex(b)}`);
+    const p = this.tx.properties;   // o Bluefy (iPhone) pode só ter writeValue
+    if (p.write && this.tx.writeValueWithResponse) return this.tx.writeValueWithResponse(b);
+    if (!p.write && this.tx.writeValueWithoutResponse) return this.tx.writeValueWithoutResponse(b);
+    return this.tx.writeValue(b);
+  }
+  // Uma troca por vez; devolve os dados da resposta ou null.
+  pede(cmd, dados=[], resp=0, limite=900) {
+    const vez = this.trava.then(async () => {
+      let w, t;
+      const p = new Promise(fn => { w = {cmd, resp, fn}; this.esperas.push(w); t = setTimeout(() => fn(null), limite); });
+      try { await this.escreve(quadro(cmd, dados)); return await p; } catch (e) { log(`${this.nome}: ${e.message}`); return null; }
+      finally { clearTimeout(t); this.esperas = this.esperas.filter(x => x !== w); }
+    });
+    this.trava = vez.catch(() => {}); return vez;
+  }
+  async lerLuz() { return (await this.pede(0x31, [], 0x32)) !== null; }
+  // Só o valor mais novo de cada chave é enviado, para não acumular atraso.
+  poe(chave, q) { this.fila.delete(chave); this.fila.set(chave, q); if (!this.rodando) this.rodando = this.esvazia().finally(() => { this.rodando = null; }); }
+  async esvazia() { while (this.fila.size) { const [k, q] = this.fila.entries().next().value; this.fila.delete(k);
+    const r = await this.pede(q[1], [...q.slice(3)]);
+    if (r && r[1] !== 0) { log(`${this.nome}: recusou ${hex(q)}`); this.recusou = true; if (k === 'efeito') this.fixo = false; desenha(); } } }
+  aceita(p) { return (this.efeitos || (this.tipo === 'stick' ? EFEITOS_STICK : Object.keys(EFEITOS).map(Number))).includes(p); }
+  cor(c) { if (this.tipo === 'stick' && !this.fixo) { this.poe('efeito', qEfeito(8)); this.fixo = true; } this.poe('cor', qCor(c)); }
+  efeito(p) { this.fixo = p === 8; if (p === 0 || this.aceita(p)) this.poe('efeito', qEfeito(p)); else log(`${this.nome}: não tem o efeito ${EFEITOS[p]}`); }
+}
+
+const aparelhos = [];
+const prontos = tipo => aparelhos.filter(a => (a.estado === 'pronto' || a.estado === 'mudo') && (!tipo || a.tipo === tipo));
+const TEXTO = {conectando:'Conectando…',pronto:'Conectado',mudo:'Conectado, mas não responde. Feche o app JBL e reconecte.',reconectando:'Reconectando…',desconectado:'Desconectado'};
+function desenha() {
+  $('#lista').replaceChildren(...aparelhos.map(a => { const d = document.createElement('div'); d.className = 'dev';
+    const t = document.createElement('div'), s = document.createElement('small'), b = document.createElement('button');
+    t.textContent = a.nome; s.textContent = TEXTO[a.estado] + (a.recusou ? ' Recusou um comando (veja o registro).' : '');
+    s.className = a.estado === 'pronto' ? 'ok' : (a.estado === 'mudo' || a.estado === 'desconectado') ? 'bad' : '';
+    b.textContent = 'Remover'; b.onclick = () => { a.sair(); aparelhos.splice(aparelhos.indexOf(a), 1); desenha(); };
+    t.append(s); d.append(t, b); return d; }));
+}
+async function adicionar(tipo) {
+  aviso('');
+  if (!navigator.bluetooth) return aviso('Este navegador não tem Bluetooth web. No iPhone, use o app Bluefy. No Android e no computador, use o Chrome.');
+  let bt;
+  try { bt = await navigator.bluetooth.requestDevice($('#todos').checked ? {acceptAllDevices:true, optionalServices:[SERVICO]}
+      : {filters:[{namePrefix:'JBL'},{namePrefix:'Party'}], optionalServices:[SERVICO]}); }
+  catch (e) { log(`Seleção: ${e.name}: ${e.message}`);
+    if (e.name === 'SecurityError') aviso('O navegador bloqueou o Bluetooth nesta página: ' + e.message);
+    else if (/adapter|not available|globally disabled/i.test(e.message)) aviso('Bluetooth desligado ou ausente neste aparelho. Ligue-o e tente de novo.');
+    return; }
+  if (aparelhos.some(x => x.bt.id === bt.id)) return aviso('Esse aparelho já está na lista.');
+  const a = new Aparelho(bt, tipo); aparelhos.push(a); desenha();
+  try { await a.conectar(); } catch (e) { log(`${a.nome}: ${e.name}: ${e.message}`); a.sair();
+    if (aparelhos.includes(a)) aparelhos.splice(aparelhos.indexOf(a), 1); desenha();
+    aviso(e.name === 'NotFoundError' ? `${a.nome} não mostrou o serviço de controle. Se ela estiver ligada ao áudio deste aparelho, desconecte nas configurações de Bluetooth e tente de novo.`
+      : `Não consegui conectar em ${a.nome}. Feche o app JBL no celular, chegue mais perto e tente de novo.`); }
+}
+function corEmTodos(h) { document.documentElement.style.setProperty('--now', h); prontos().forEach(a => a.cor(rgbDe(h))); }
+
+/* Espelho: Encore -> Stick */
+let modo = 'manual', ultimo = '', voltaEspelho = 0;
+function espelhar(l) {
+  if (modo !== 'espelho') return;
+  const sticks = prontos('stick'); if (!sticks.length) return;
+  const chave = JSON.stringify([l.efeito, l.cor, l.ligada, sticks.map(s => s.bt.id)]); if (chave === ultimo) return; ultimo = chave;
+  const apagada = l.ligada === false || l.efeito === 0;
+  for (const s of sticks) {
+    if (apagada) { s.efeito(0); continue; }
+    // Efeito que o Stick não tem vira cor fixa.
+    if (l.efeito !== undefined) s.efeito(s.aceita(l.efeito) ? l.efeito : 8);
+    if (l.cor) s.poe('cor', qCor(l.cor));
+  }
+  if (l.cor) document.documentElement.style.setProperty('--now', '#'+l.cor.map(x => x.toString(16).padStart(2,'0')).join(''));
+  $('#estEspelho').textContent = 'Copiando: ' + (apagada ? 'luz apagada' : (EFEITOS[l.efeito] || 'efeito '+l.efeito));
+}
+async function rodaEspelho() {
+  const v = ++voltaEspelho; ultimo = ''; let falhas = 0;
+  $('#estEspelho').textContent = 'Lendo a luz da Encore…';
+  while (modo === 'espelho' && v === voltaEspelho) {
+    const c = prontos('caixa')[0];
+    if (!c || !prontos('stick').length) $('#estEspelho').textContent = 'Conecte a Encore e o Stick.';
+    else { const antes = c.luz; c.luz = null; const ok = await c.lerLuz() && c.luz;
+      if (v !== voltaEspelho) return;
+      if (ok) falhas = 0; else { c.luz = antes; if (++falhas >= 4) $('#estEspelho').textContent = 'A Encore não informa a luz dela. Use "Ritmo da música" ou "Cor e efeito".'; } }
+    await espera(falhas >= 4 ? 3000 : 400);
+  }
+}
+
+/* Batida: compara os graves de agora com a média recente. No máximo 2,5 trocas por segundo. */
+class Batida { constructor() { this.media = 0; this.ult = -1e9; }
+  passo(n, agora, sens) { const lim = 1.75 - sens*0.06, bate = n > 0.12 && n > this.media*lim && agora - this.ult >= 400;
+    this.media = this.media*0.96 + n*0.04; if (bate) this.ult = agora; return bate; } }
+let som = null, relogio = null, iCor = 0;
+let minhas = []; try { minhas = (JSON.parse(localStorage.getItem('cores')) || []).filter(h => /^#[0-9a-f]{6}$/i.test(h)); } catch {}
+function guarda() { try { localStorage.setItem('cores', JSON.stringify(minhas)); } catch {} mostraMinhas(); }
+function mostraMinhas() { $('#limpar').hidden = !minhas.length; $('#minhas').replaceChildren(...minhas.map(h => { const b = document.createElement('button'); b.className = 'cor'; b.style.background = h; b.setAttribute('aria-label', 'Cor salva '+h); b.onclick = () => corEmTodos(h); return b; })); }
+// Sorteia uma cor diferente da atual.
+function proximaCor() { const l = $('#soMinhas').checked && minhas.length ? minhas : Object.values(CORES);
+  iCor = l.length > 1 ? (iCor + 1 + Math.floor(Math.random()*(l.length-1))) % l.length : 0; corEmTodos(l[iCor]); }
+function rodaFesta() { clearInterval(relogio); proximaCor(); relogio = setInterval(proximaCor, $('#inter').value*1000); }
+async function ligaMusica() {
+  $('#estMusica').textContent = 'Pedindo o microfone…';
+  try {
+    const fluxo = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    if (modo !== 'musica' || som) { fluxo.getTracks().forEach(t => t.stop()); return; }
+    const ctx = new AudioContext(), an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.2;
+    ctx.createMediaStreamSource(fluxo).connect(an); await ctx.resume();
+    const d = new Uint8Array(an.frequencyBinCount), hz = ctx.sampleRate/an.fftSize, a = Math.max(1, Math.floor(40/hz)), b = Math.ceil(150/hz), bat = new Batida();
+        const t = setInterval(() => { an.getByteFrequencyData(d); let s = 0; for (let k = a; k <= b; k++) s += d[k]; const n = (s/(b-a+1)/255)**2;
+      $('#nivel').style.width = Math.min(100, n*100)+'%';
+      if (bat.passo(n, performance.now(), +$('#sens').value)) proximaCor(); }, 25);
+    som = {fluxo, ctx, t}; $('#estMusica').textContent = 'Ouvindo a música.';
+    try { som.tela = await navigator.wakeLock?.request('screen'); } catch {}
+  } catch (e) { log(`Microfone: ${e.name}`); $('#estMusica').textContent = 'Não consegui usar o microfone. Libere o acesso no navegador e escolha o modo de novo.'; }
+}
+function paraMusica() { if (!som) return; clearInterval(som.t); som.fluxo.getTracks().forEach(t => t.stop()); som.ctx.close(); som.tela?.release(); som = null; $('#nivel').style.width = 0; }
+
+function trocaModo(m) { modo = m; voltaEspelho++; paraMusica(); clearInterval(relogio);
+  document.querySelectorAll('[data-modo]').forEach(b => b.setAttribute('aria-pressed', b.dataset.modo === m));
+  document.querySelectorAll('[data-painel]').forEach(p => { p.hidden = p.dataset.painel !== m; });
+  if (m === 'espelho') rodaEspelho(); if (m === 'musica') ligaMusica(); if (m === 'festa') rodaFesta(); }
+
+/* Diagnóstico: só pedidos de leitura */
+const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
+async function diagnostico() {
+  const r = [], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  aviso(''); $('#diag').disabled = true;
+  for (const a of ps) {
+    r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
+    const i = await a.pede(0x11, [], 0x12, 1500), c = i && campos(i);
+    if (c) { r.push(`  produto: ${c[0x31] ? hex(c[0x31]) : '?'}  firmware: ${c[0x41] ? hex(c[0x41]) : '?'}`);
+      r.push('  outros campos: ' + Object.keys(c).map(k => (+k).toString(16)).join(' ')); } else r.push('  informações: sem resposta');
+    const l = await a.pede(0x31, [], 0x32, 1500);
+    r.push('  luz: ' + (l ? hex(l) : 'sem resposta (não dá para copiar a luz deste aparelho)'));
+    const f = await a.pede(0xA1, [], 0xA2, 1500);
+    if (f) { const g = campos(f, 0); r.push('  recursos: ' + hex(f)); for (const k in RECURSOS) r.push(`    ${RECURSOS[k]}: ${g[k] ? (g[k][0] === 1 ? 'sim' : 'não') : 'não informado'}`); } else r.push('  recursos: sem resposta');
+  }
+  $('#rel').textContent = r.join('\n'); $('#rel').hidden = $('#copiar').hidden = false; $('#diag').disabled = false;
+}
+
+for (const [n, h] of Object.entries(CORES)) { const b = document.createElement('button'); b.className = 'cor'; b.style.background = h; b.title = n; b.setAttribute('aria-label', n); b.onclick = () => corEmTodos(h); $('#cores').append(b); }
+for (const p of [0,...EFEITOS_STICK]) { const b = document.createElement('button'); b.textContent = p ? EFEITOS[p] : 'Apagar'; b.onclick = () => prontos().forEach(a => a.efeito(p)); $('#efeitos').append(b); }
+$('#salvar').onclick = () => { const h = $('#livre').value; if (!minhas.includes(h)) { minhas.push(h); guarda(); } };
+$('#limpar').onclick = () => { minhas = []; guarda(); };
+$('#inter').oninput = e => { $('#segs').textContent = e.target.value.replace('.', ','); if (modo === 'festa') rodaFesta(); };
+mostraMinhas();
+$('#livre').oninput = e => corEmTodos(e.target.value);
+$('#addCaixa').onclick = () => adicionar('caixa'); $('#addStick').onclick = () => adicionar('stick');
+$('#intens').oninput = e => prontos('stick').forEach(a => a.poe('i', qValor(0x45, +e.target.value)));
+$('#veloc').oninput = e => prontos('stick').forEach(a => a.poe('v', qValor(0x46, +e.target.value)));
+document.querySelectorAll('[data-modo]').forEach(b => { b.onclick = () => trocaModo(b.dataset.modo); });
+$('#diag').onclick = diagnostico;
+$('#copiar').onclick = async () => { try { await navigator.clipboard.writeText($('#rel').textContent); $('#copiar').textContent = 'Copiado'; } catch { getSelection().selectAllChildren($('#rel')); } };
+if (!navigator.bluetooth) aviso('Este navegador não tem Bluetooth web. No iPhone, use o app Bluefy. No Android e no computador, use o Chrome.');
+</script>
+</body></html>
