@@ -2,7 +2,7 @@
 
 Página que conecta a JBL PartyBox Encore e o JBL PartyLight Stick por Bluetooth e muda as luzes dos dois juntas. Ferramenta não oficial, sem ligação com a JBL ou a Harman.
 
-**Abrir:** https://lebarsildev.github.io/ponte-jbl/
+**Abrir:** https://ponte-jbl.onrender.com
 
 - iPhone: app Bluefy
 - Android, Mac e Windows: Chrome
