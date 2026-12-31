@@ -9,7 +9,7 @@ Página que conecta a JBL PartyBox Encore e o JBL PartyLight Stick por Bluetooth
 
 Feche o app JBL PartyBox antes de conectar, porque cada aparelho aceita só um controle por vez.
 
-Situação: a Encore aceita comandos de efeito pelo iPhone (Bluefy), mas não envia respostas ali. A forma certa de mudar a cor dela ainda está em teste (teste guiado da página).
+Situação: em 31/12/2026, as cores da Encore e do Stick ficaram sincronizadas em aparelhos reais. O modo automático (configurar e soltar) ainda está em teste.
 
 ## Referências do protocolo
 

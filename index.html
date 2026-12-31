@@ -39,7 +39,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Página v7. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<p class="mut">Página v8. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
 <div class="row"><button class="main" id="addCaixa">Conectar a Encore</button><button class="main" id="addStick">Conectar o Stick</button></div>
 <label class="mut"><input type="checkbox" id="todos"> Mostrar todos os aparelhos Bluetooth (use se o seu não aparecer)</label>
 <div id="lista"></div>
@@ -48,10 +48,21 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 <section>
 <h2>2. Escolher como sincronizar</h2>
 <div class="row" id="modos">
+<button data-modo="auto" aria-pressed="false">Automático, sem celular</button>
 <button data-modo="manual" aria-pressed="true">Cor e efeito</button>
 <button data-modo="espelho" aria-pressed="false">Stick copia a Encore</button>
 <button data-modo="musica" aria-pressed="false">Ritmo da música</button>
 <button data-modo="festa" aria-pressed="false">Modo festa</button>
+</div>
+
+<div data-painel="auto" hidden>
+<p class="mut" style="margin-top:12px">Configura os aparelhos conectados e solta. Depois disso, cada um segue a música sozinho, e você pode fechar esta página.</p>
+<label for="autoEf">Efeito</label>
+<select id="autoEf"><option value="2">Neon (igual na caixa e no Stick)</option><option value="9">Loop no Stick</option><option value="10">Bounce no Stick</option><option value="11">Trim no Stick</option><option value="12">Switch no Stick</option></select>
+<label for="autoCor" style="margin-top:12px">Cor</label>
+<select id="autoCor"><option value="varia">Várias cores (o show de cada aparelho)</option></select>
+<div class="row" style="margin-top:12px"><button class="main" id="autoVai">Configurar e soltar</button></div>
+<p id="estAuto" role="status" style="margin-top:12px"></p>
 </div>
 
 <div data-painel="manual">
@@ -75,9 +86,14 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 </div>
 
 <div data-painel="musica" hidden>
-<p class="mut" style="margin-top:12px">O microfone deste aparelho ouve os graves e troca a cor na batida. O som não é gravado nem enviado. Deixe esta aba visível.</p>
+<p class="mut" style="margin-top:12px">O microfone deste aparelho ouve os graves e faz os Sticks pulsarem na batida, junto com a luz da caixa. O som não é gravado nem enviado. Deixe esta aba visível.</p>
 <div class="nivel"><i id="nivel"></i></div>
 <label>Sensibilidade<input type="range" id="sens" min="1" max="10" value="6"></label>
+<label><input type="checkbox" id="pulsa" checked> Pulsar os Sticks na batida</label>
+<label for="cada">Trocar de cor</label>
+<select id="cada"><option value="1">A cada batida</option><option value="2">A cada 2 batidas</option><option value="4" selected>A cada 4 batidas</option><option value="8">A cada 8 batidas</option><option value="0">Não trocar</option></select>
+<label style="margin-top:12px">Adiantar os Sticks: <b id="adiv">120</b> ms<input type="range" id="adi" min="0" max="350" step="10" value="120"></label>
+<p class="mut">Se os Sticks piscam depois da batida, aumente. Se piscam antes, diminua.</p>
 <p id="estMusica" role="status"></p>
 </div>
 </section>
@@ -343,6 +359,29 @@ async function rodaEspelho() {
 class Batida { constructor() { this.media = 0; this.ult = -1e9; }
   passo(n, agora, sens) { const lim = 1.75 - sens*0.06, bate = n > 0.12 && n > this.media*lim && agora - this.ult >= 400;
     this.media = this.media*0.96 + n*0.04; if (bate) this.ult = agora; return bate; } }
+/* Andamento: com batidas regulares, dá para prever a próxima e compensar o atraso do Bluetooth. */
+class Andamento { constructor() { this.t = []; }
+  anota(t) { if (this.t.length && t - this.t.at(-1) > 2500) this.t = []; this.t.push(t); if (this.t.length > 13) this.t.shift(); }
+  periodo() { const d = this.t.slice(1).map((x, i) => x - this.t[i]); if (d.length < 4) return null;
+    const m = [...d].sort((a, b) => a-b)[d.length >> 1], bons = d.filter(x => Math.abs(x-m) < m*0.12);
+    return bons.length >= d.length*0.7 ? bons.reduce((a, b) => a+b)/bons.length : null; } }
+let andamento = new Andamento(), previstas = [], quedas = [], ultPulso = -1e9, nBatida = 0;
+function pulso() {
+  const t = performance.now(); if (t - ultPulso < 380) return; ultPulso = t;   // no máximo 2,6 por segundo
+  quedas.forEach(clearTimeout); quedas = [];
+  const topo = +$('#intens').value, brilho = f => prontos('stick').forEach(a => a.poe('i', qValor(0x45, Math.round(topo*f))));
+  if ($('#pulsa').checked) { brilho(1); quedas = [[130, 0.65], [230, 0.4], [330, 0.2]].map(([ms, f]) => setTimeout(brilho, ms, f)); }
+  const cada = +$('#cada').value; if (cada && nBatida % cada === 0) proximaCor(); nBatida++;
+}
+function batida(t) {
+  andamento.anota(t); previstas.forEach(clearTimeout); previstas = [];
+  const p = andamento.periodo(), adi = +$('#adi').value;
+  if (performance.now() - ultPulso > (p ? p*0.5 : 380)) pulso();   // ainda não pulsou por previsão
+  if (p && adi) previstas = [1, 2].map(k => setTimeout(pulso, Math.max(0, k*p - adi - (performance.now() - t))));
+  $('#estMusica').textContent = p ? `Ouvindo a música: cerca de ${Math.round(60000/p)} batidas por minuto.` : 'Ouvindo a música, procurando o ritmo…';
+}
+function paraPulso() { [...previstas, ...quedas].forEach(clearTimeout); previstas = []; quedas = []; andamento = new Andamento(); nBatida = 0;
+  prontos('stick').forEach(a => a.poe('i', qValor(0x45, +$('#intens').value))); }
 let som = null, relogio = null, iCor = 0;
 let minhas = []; try { minhas = (JSON.parse(localStorage.getItem('cores')) || []).filter(h => /^#[0-9a-f]{6}$/i.test(h)); } catch {}
 function guarda() { try { localStorage.setItem('cores', JSON.stringify(minhas)); } catch {} mostraMinhas(); }
@@ -380,13 +419,32 @@ async function ligaMusica() {
     const d = new Uint8Array(an.frequencyBinCount), hz = ctx.sampleRate/an.fftSize, a = Math.max(1, Math.floor(40/hz)), b = Math.ceil(150/hz), bat = new Batida();
         const t = setInterval(() => { an.getByteFrequencyData(d); let s = 0; for (let k = a; k <= b; k++) s += d[k]; const n = (s/(b-a+1)/255)**2;
       $('#nivel').style.width = Math.min(100, n*100)+'%';
-      if (bat.passo(n, performance.now(), +$('#sens').value)) proximaCor(); }, 25);
+      if (bat.passo(n, performance.now(), +$('#sens').value)) batida(performance.now()); }, 25);
     som = {fluxo, ctx, t}; $('#estMusica').textContent = 'Ouvindo a música.';
     try { som.tela = await navigator.wakeLock?.request('screen'); } catch {}
   } catch (e) { log(`Microfone: ${e.name}`); $('#estMusica').textContent = 'Não consegui usar o microfone. Libere o acesso no navegador e escolha o modo de novo.'; }
 }
-function paraMusica() { if (!som) return; clearInterval(som.t); som.fluxo.getTracks().forEach(t => t.stop()); som.ctx.close(); som.tela?.release(); som = null; $('#nivel').style.width = 0; }
+function paraMusica() { if (!som) return; paraPulso(); clearInterval(som.t); som.fluxo.getTracks().forEach(t => t.stop()); som.ctx.close(); som.tela?.release(); som = null; $('#nivel').style.width = 0; }
 
+/* Automático: grava efeito e cor, desconecta, e o microfone do Stick assume o ritmo */
+async function configuraESolta() {
+  const ps = prontos(), dizer = t => { $('#estAuto').textContent = t; };
+  if (!ps.length) return dizer('Conecte a Encore e o Stick antes.');
+  $('#autoVai').disabled = true; const ef = +$('#autoEf').value, h = $('#autoCor').value, feitos = [], falhas = [];
+  for (const a of ps) {
+    dizer(`Configurando ${a.nome}…`);
+    const e = a.tipo === 'caixa' ? (h === 'varia' || !a.receita ? 2 : a.receita.ef) : ef;
+    const cmds = [qEfeito(e), ...(h === 'varia' ? [qValor(0x36, 0)] : a.tipo === 'caixa' && a.receita.cor ? a.receita.cor(rgbDe(h)) : [qCor(rgbDe(h))])];
+    if (a.tipo === 'stick') cmds.push(qValor(0x45, +$('#intens').value), qValor(0x46, +$('#veloc').value));
+    let ok = true;
+    for (const q of cmds) { const x = await a.pede(q[1], [...q.slice(3)], 0, a.estado === 'mudo' ? 200 : 900); if (a.estado === 'pronto' && !(x && x[1] === 0)) ok = false; await espera(150); }
+    (ok && a.bt.gatt.connected ? feitos : falhas).push(a);
+  }
+  await espera(500);
+  for (const a of feitos) { a.sair(); aparelhos.splice(aparelhos.indexOf(a), 1); }
+  desenha(); $('#autoVai').disabled = false;
+  dizer((feitos.length ? `Pronto: ${feitos.map(a => a.nome).join(' e ')}. Pode fechar a página e tocar a música.` : '') + (falhas.length ? ` Não confirmou: ${falhas.map(a => a.nome).join(' e ')}. Tente de novo.` : ''));
+}
 function trocaModo(m) { modo = m; voltaEspelho++; paraMusica(); clearInterval(relogio);
   document.querySelectorAll('[data-modo]').forEach(b => b.setAttribute('aria-pressed', b.dataset.modo === m));
   document.querySelectorAll('[data-painel]').forEach(p => { p.hidden = p.dataset.painel !== m; });
@@ -425,7 +483,7 @@ async function testeGuiado() {
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [`Página v7 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v8 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
@@ -451,6 +509,10 @@ for (const [n, l] of Object.entries(TEMAS)) {
   $('#fonte').append(new Option('Tema '+n, 'tema:'+n));
   const b = document.createElement('button'); b.textContent = n; b.style.borderBottom = '4px solid'; b.style.borderImage = `linear-gradient(90deg, ${l.join(', ')}) 1`;
   b.onclick = () => { $('#fonte').value = 'tema:'+n; iCor = 0; if (modo === 'musica') proximaCor(); else trocaModo('festa'); }; $('#temas').append(b); }
+$('#adi').oninput = e => { $('#adiv').textContent = e.target.value; try { localStorage.setItem('adi', e.target.value); } catch {} };
+try { const v = localStorage.getItem('adi'); if (v !== null) { $('#adi').value = v; $('#adiv').textContent = $('#adi').value; } } catch {}
+for (const [n, h] of Object.entries(CORES)) $('#autoCor').append(new Option(n, h));
+$('#autoVai').onclick = configuraESolta;
 $('#sorteia').onclick = () => { const h = corAleatoria(); $('#livre').value = h; corEmTodos(h); };
 $('#limpar').onclick = () => { minhas = []; guarda(); };
 $('#inter').oninput = e => { $('#segs').textContent = e.target.value.replace('.', ','); if (modo === 'festa') rodaFesta(); };
