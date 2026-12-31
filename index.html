@@ -38,7 +38,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Página v4. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<p class="mut">Página v5. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
 <div class="row"><button class="main" id="addCaixa">Conectar a Encore</button><button class="main" id="addStick">Conectar o Stick</button></div>
 <label class="mut"><input type="checkbox" id="todos"> Mostrar todos os aparelhos Bluetooth (use se o seu não aparecer)</label>
 <div id="lista"></div>
@@ -88,6 +88,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 <h2>Ajustes do Stick</h2>
 <label>Intensidade<input type="range" id="intens" min="0" max="100" value="80"></label>
 <label>Velocidade<input type="range" id="veloc" min="0" max="100" value="50"></label>
+<div class="row"><span>Luz traseira</span><button data-tras="1">Ligar</button><button data-tras="0">Desligar</button></div>
 </section>
 
 <section>
@@ -108,7 +109,7 @@ const UU = n => `65786365-6c70-6f69-6e74-2e636f6d${n}`;
 const SERVICO = UU('0000'), RX = UU('0001'), TX = UU('0002');
 const EFEITOS = {1:'Rock',2:'Neon',3:'Club',4:'Flow',5:'Ripple',6:'Cross',7:'Flash',8:'Cor fixa',9:'Loop',10:'Bounce',11:'Trim',12:'Switch',13:'Freeze'};
 const EFEITOS_STICK = [2,8,9,10,11,12,13];
-const CORES = {Vermelho:'#ff0000',Laranja:'#ff6400',Amarelo:'#ffd200',Verde:'#00ff28',Ciano:'#00dcff',Azul:'#0032ff',Roxo:'#8c00ff',Rosa:'#ff0090',Branco:'#ffffff'};
+const CORES = {Vermelho:'#ff0000',Laranja:'#ff4800',Amarelo:'#ffd200',Verde:'#00ff28',Ciano:'#00dcff',Azul:'#0032ff',Roxo:'#8c00ff',Rosa:'#ff0090',Branco:'#ffffff'};
 const $ = s => document.querySelector(s);
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const hex = b => [...b].map(x => x.toString(16).padStart(2,'0')).join(' ').toUpperCase();
@@ -384,7 +385,7 @@ async function testeGuiado() {
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [`Página v4 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v5 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
@@ -414,6 +415,7 @@ addEventListener('pagehide', () => aparelhos.forEach(a => { try { a.bt.gatt.disc
 $('#livre').oninput = e => corEmTodos(e.target.value);
 $('#addCaixa').onclick = () => adicionar('caixa'); $('#addStick').onclick = () => adicionar('stick');
 $('#intens').oninput = e => prontos('stick').forEach(a => a.poe('i', qValor(0x45, +e.target.value)));
+document.querySelectorAll('[data-tras]').forEach(b => { b.onclick = () => prontos('stick').forEach(a => a.poe('t', qValor(0x49, +b.dataset.tras))); });
 $('#veloc').oninput = e => prontos('stick').forEach(a => a.poe('v', qValor(0x46, +e.target.value)));
 document.querySelectorAll('[data-modo]').forEach(b => { b.onclick = () => trocaModo(b.dataset.modo); });
 $('#diag').onclick = diagnostico; $('#guiar').onclick = testeGuiado;
