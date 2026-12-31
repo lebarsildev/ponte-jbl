@@ -39,7 +39,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Página v6. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<p class="mut">Página v7. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
 <div class="row"><button class="main" id="addCaixa">Conectar a Encore</button><button class="main" id="addStick">Conectar o Stick</button></div>
 <label class="mut"><input type="checkbox" id="todos"> Mostrar todos os aparelhos Bluetooth (use se o seu não aparecer)</label>
 <div id="lista"></div>
@@ -85,6 +85,8 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 <section>
 <label for="fonte" style="margin-top:0">Cores usadas no ritmo e na festa</label>
 <select id="fonte"><option value="paleta">As 9 cores da página</option><option value="aleatoria">Aleatórias (qualquer cor)</option><option value="minhas">Só as minhas cores salvas</option></select>
+<label style="margin-top:12px"><input type="checkbox" id="divide"> Uma cor diferente em cada aparelho</label>
+<p style="margin:12px 0 8px">Temas <span class="mut">(um toque já começa a festa)</span></p><div class="row" id="temas"></div>
 </section>
 
 <section>
@@ -96,9 +98,9 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>Diagnóstico</h2>
-<p class="mut">O teste guiado muda a luz de um aparelho por vez e pergunta se funcionou. O relatório só faz leituras. O endereço e o número de série ficam ocultos no relatório.</p>
+<p class="mut">O teste guiado muda a luz de um aparelho por vez e pergunta se funcionou. Se a primeira forma não der certo, ele tenta outras e guarda a que funcionar. O relatório só faz leituras. O endereço e o número de série ficam ocultos no relatório.</p>
 <div class="row"><button class="main" id="guiar">Fazer teste guiado</button></div>
-<div id="passo" hidden style="margin:12px 0"><p id="pergunta" role="status"></p><div class="row"><button id="sim">Sim, mudou</button><button id="nao">Não mudou</button><button id="repete">Repetir</button></div></div>
+<div id="passo" hidden style="margin:12px 0"><p id="pergunta" role="status"></p><div class="row"><button id="sim">Sim</button><button id="outra">Mudou, mas com outras cores</button><button id="nao">Não mudou</button><button id="repete">Repetir</button></div></div>
 <div class="row" style="margin-top:10px"><button id="diag">Gerar relatório</button><button id="copiar" hidden>Copiar relatório</button></div>
 <pre id="rel" hidden></pre>
 <details style="margin-top:10px"><summary>Registro técnico</summary><pre id="log"></pre></details>
@@ -113,6 +115,7 @@ const SERVICO = UU('0000'), RX = UU('0001'), TX = UU('0002');
 const EFEITOS = {1:'Rock',2:'Neon',3:'Club',4:'Flow',5:'Ripple',6:'Cross',7:'Flash',8:'Cor fixa',9:'Loop',10:'Bounce',11:'Trim',12:'Switch',13:'Freeze'};
 const EFEITOS_STICK = [2,8,9,10,11,12,13];
 const CORES = {Vermelho:'#ff0000',Laranja:'#ff4800',Amarelo:'#ffd200',Verde:'#00ff28',Ciano:'#00dcff',Azul:'#0032ff',Roxo:'#8c00ff',Rosa:'#ff0090',Branco:'#ffffff'};
+const TEMAS = {'Réveillon':['#ffffff','#ffb428','#ffdc8c'],Neon:['#ff00c8','#00ffe0','#7dff00','#8c00ff'],Praia:['#00c8ff','#0050ff','#ffb000','#ff5a3c'],'Romântico':['#ff0030','#ff0078','#b400ff'],Brasil:['#00c832','#ffd200','#0032ff']};
 const $ = s => document.querySelector(s);
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const hex = b => [...b].map(x => x.toString(16).padStart(2,'0')).join(' ').toUpperCase();
@@ -121,6 +124,12 @@ const rgbDe = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16));
 const qEfeito = p => quadro(0x33, [0, 0x31, 1, p]);
 const qCor = c => quadro(0x33, [0, 0x36, 1, 1, 0x32, 3, ...c]);
 const qValor = (t, v) => quadro(0x33, [0, t, 1, v]);
+// Formas de mandar cor. O modo 8 é cor fixa no Stick, mas nas caixas antigas é o show personalizado.
+const separado = c => [quadro(0x33, [0, 0x36, 1, 1]), quadro(0x33, [0, 0x32, 3, ...c])];
+const RECEITAS = {
+  caixa: [ {id:'neon', nome:'Neon + cor', ef:2}, {id:'flow', nome:'Flow + cor', ef:4}, {id:'rock', nome:'Rock + cor', ef:1}, {id:'club', nome:'Club + cor', ef:3},
+           {id:'neon2', nome:'Neon + cor em dois comandos', ef:2, cor:separado}, {id:'freeze', nome:'Freeze + cor', ef:13}, {id:'fixa', nome:'modo 8 + cor', ef:8} ],
+  stick: [ {id:'fixa', nome:'cor fixa', ef:8}, {id:'freeze', nome:'Freeze + cor', ef:13} ] };
 function campos(d, i=1) { const o = {}; while (i+2 <= d.length) { const n = d[i+1]; o[d[i]] = [...d.slice(i+2, i+2+n)]; i += 2+n; } return o; }
 
 const linhas = [];
@@ -258,9 +267,17 @@ class Aparelho {
     const r = await this.pede(q[1], [...q.slice(3)], 0, this.estado === 'mudo' ? 80 : 900);
     if (r && r[1] !== 0) { log(`${this.nome}: recusou ${hex(q)}`); this.recusou = true; if (k === 'efeito') this.fixo = false; desenha(); } } }
   aceita(p) { return (this.efeitos || (this.tipo === 'stick' ? EFEITOS_STICK : Object.keys(EFEITOS).map(Number))).includes(p); }
-  cor(c) { // Reforça a cor fixa de tempos em tempos: alguém pode ter trocado o efeito no botão da caixa.
-    const t = performance.now(); if (!this.fixo || t - (this.fixoEm || 0) > 10000) { this.poe('efeito', qEfeito(8)); this.fixo = true; this.fixoEm = t; } this.poe('cor', qCor(c)); }
-  efeito(p) { this.fixo = p === 8; if (p === 0 || this.aceita(p)) this.poe('efeito', qEfeito(p)); else log(`${this.nome}: não tem o efeito ${EFEITOS[p]}`); }
+  get receita() { const l = RECEITAS[this.tipo]; let id; try { id = localStorage.getItem('receita:'+this.nome); } catch {} return l.find(x => x.id === id) || l[0]; }
+  cor(c) {
+    const rc = this.receita, t = performance.now();
+    // No Stick, reforça a cor fixa de tempos em tempos. Na caixa, o modo só vai quando precisa.
+    if (!this.fixo || (this.tipo === 'stick' && t - (this.fixoEm || 0) > 10000)) { this.poe('efeito', qEfeito(rc.ef)); this.fixo = true; this.fixoEm = t; }
+    (rc.cor ? rc.cor(c) : [qCor(c)]).forEach((q, n) => this.poe('cor'+n, q));
+  }
+  efeito(p) {
+    if (this.tipo === 'caixa') { if (p === 8) p = this.receita.ef; this.fixo = p !== 0; } else this.fixo = p === 8;
+    if (p === 0 || this.aceita(p)) this.poe('efeito', qEfeito(p)); else log(`${this.nome}: não tem o efeito ${EFEITOS[p]}`);
+  }
 }
 
 const aparelhos = [];
@@ -304,7 +321,7 @@ function espelhar(l) {
     if (apagada) { s.efeito(0); continue; }
     // Efeito que o Stick não tem vira cor fixa.
     if (l.efeito !== undefined) s.efeito(s.aceita(l.efeito) ? l.efeito : 8);
-    if (l.cor) s.poe('cor', qCor(l.cor));
+    if (l.cor) s.poe('cor0', qCor(l.cor));
   }
   if (l.cor) document.documentElement.style.setProperty('--now', '#'+l.cor.map(x => x.toString(16).padStart(2,'0')).join(''));
   $('#estEspelho').textContent = 'Copiando: ' + (apagada ? 'luz apagada' : (EFEITOS[l.efeito] || 'efeito '+l.efeito));
@@ -336,9 +353,22 @@ function corAleatoria() { tom = (tom + 60 + Math.random()*240) % 360;
   const f = n => { const k = (n + tom/60) % 6; return Math.round(255*(1 - Math.max(0, Math.min(k, 4-k, 1)))); };
   return '#' + [f(5), f(3), f(1)].map(x => x.toString(16).padStart(2, '0')).join(''); }
 // Sorteia uma cor diferente da atual.
-function proximaCor() { const fonte = $('#fonte').value; if (fonte === 'aleatoria') return corEmTodos(corAleatoria());
-  const l = fonte === 'minhas' && minhas.length ? minhas : Object.values(CORES);
-  iCor = l.length > 1 ? (iCor + 1 + Math.floor(Math.random()*(l.length-1))) % l.length : 0; corEmTodos(l[iCor]); }
+let posto = '';
+function proximaCor() {
+  const f = $('#fonte').value, varios = $('#divide').checked ? prontos() : [];
+  const l = f.startsWith('tema:') ? TEMAS[f.slice(5)] : f === 'minhas' && minhas.length ? minhas : f === 'aleatoria' ? null : Object.values(CORES);
+  if (varios.length < 2) {
+    if (!l) return corEmTodos(corAleatoria());
+    iCor = l.length > 1 ? (iCor + 1 + Math.floor(Math.random()*(l.length-1))) % l.length : 0; return corEmTodos(l[iCor]);
+  }
+  // Cada aparelho recebe uma cor; só repete se houver mais aparelhos do que cores.
+  let hs; for (let k = 0; k < 6; k++) {
+    if (l) { const m = [...l]; for (let i = m.length-1; i > 0; i--) { const j = Math.floor(Math.random()*(i+1)); [m[i], m[j]] = [m[j], m[i]]; } hs = varios.map((_, i) => m[i % m.length]); }
+    else hs = varios.map(corAleatoria);
+    if (hs.join() !== posto) break; }
+  posto = hs.join(); document.documentElement.style.setProperty('--now', hs[0]);
+  varios.forEach((a, i) => a.cor(rgbDe(hs[i])));
+}
 function rodaFesta() { clearInterval(relogio); proximaCor(); relogio = setInterval(proximaCor, $('#inter').value*1000); }
 async function ligaMusica() {
   $('#estMusica').textContent = 'Pedindo o microfone…';
@@ -367,26 +397,27 @@ let guiado = [];
 async function testeGuiado() {
   const ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); trocaModo('manual'); guiado = []; $('#guiar').disabled = $('#diag').disabled = true;
-  const cores = async a => { for (const h of ['#ff0000','#0032ff','#00ff28']) { await a.escreve(quadro(0x33, [0, 0x31, 1, 8])); await espera(200); await a.escreve(qCor(rgbDe(h))); await espera(1300); } };
-  const pisca = async a => { await a.escreve(quadro(0x33, [0, 0x31, 1, 0])); await espera(2500); await a.escreve(quadro(0x33, [0, 0x31, 1, 2])); await espera(1500); };
+  const trava = v => document.querySelectorAll('#passo button').forEach(b => { b.disabled = v; });
+  const pergunta = async (a, fala, faz, duvida) => { for (;;) {
+    $('#passo').hidden = false; trava(true); $('#pergunta').textContent = `Olhe para ${a.nome}: ${fala}…`; await espera(1000);
+    let erro = ''; try { await faz(); } catch (e) { erro = ` (${e.name})`; }
+    $('#pergunta').textContent = duvida; trava(false);
+    const x = await new Promise(ok => { for (const [id, v] of [['sim','sim'],['outra','outra cor'],['nao','não'],['repete','']]) $('#'+id).onclick = () => ok(v); });
+    if (x) return [x, erro]; } };
   for (const a of ps) {
-    const guarda = a.semConf, p = a.tx.properties;
-    const jeitos = [false, true].filter(x => x ? p.writeWithoutResponse : p.write);
-    for (const [nome, faz, fala] of [['cor', cores, 'vai ficar vermelha, azul e verde'], ['apagar e acender', pisca, 'vai apagar e acender']]) {
-      let deu = false;
-      for (const sem of jeitos) {
-        let resp;
-        do { a.semConf = sem; $('#passo').hidden = false; document.querySelectorAll('#passo button').forEach(b => { b.disabled = true; });
-          $('#pergunta').textContent = `Olhe para ${a.nome}: a luz ${fala}…`; await espera(1200);
-          let erro = ''; try { await faz(a); } catch (e) { erro = ` (${e.name})`; }
-          $('#pergunta').textContent = `A luz de ${a.nome} mudou?`; document.querySelectorAll('#passo button').forEach(b => { b.disabled = false; });
-          resp = await new Promise(ok => { $('#sim').onclick = () => ok('sim'); $('#nao').onclick = () => ok('não'); $('#repete').onclick = () => ok('repete'); });
-          if (resp !== 'repete') guiado.push(`${a.nome} · ${nome} · ${sem ? 'sem' : 'com'} confirmação: ${resp}${erro}`);
-        } while (resp === 'repete');
-        if (resp === 'sim') { deu = true; break; }
-      }
-      if (!deu) a.semConf = guarda; else if (nome === 'cor') break;
+    a.semConf = false; let achou = null; const l = RECEITAS[a.tipo];
+    for (const [n, rc] of l.entries()) {
+      const [x, erro] = await pergunta(a, `teste ${n+1} de até ${l.length}. Deve ficar vermelha, azul e verde`, async () => {
+        await a.escreve(qEfeito(rc.ef)); await espera(400);
+        for (const h of ['#ff0000','#0032ff','#00ff28']) { for (const q of rc.cor ? rc.cor(rgbDe(h)) : [qCor(rgbDe(h))]) { await a.escreve(q); await espera(120); } await espera(1700); }
+      }, `A luz de ${a.nome} ficou vermelha, depois azul e depois verde?`);
+      guiado.push(`${a.nome} · ${rc.nome}: ${x}${erro}`);
+      if (x === 'sim') { achou = rc; break; }
     }
+    a.fixo = false;
+    if (achou) { try { localStorage.setItem('receita:'+a.nome, achou.id); } catch {} guiado.push(`${a.nome} · forma escolhida: ${achou.nome}`); continue; }
+    const [x, erro] = await pergunta(a, 'a luz deve apagar e acender', async () => { await a.escreve(qEfeito(0)); await espera(2500); await a.escreve(qEfeito(2)); await espera(1500); }, `A luz de ${a.nome} apagou e acendeu?`);
+    guiado.push(`${a.nome} · apagar e acender: ${x}${erro}`);
   }
   $('#passo').hidden = true; $('#guiar').disabled = $('#diag').disabled = false; await diagnostico();
 }
@@ -394,7 +425,7 @@ async function testeGuiado() {
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [`Página v6 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v7 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
@@ -414,8 +445,12 @@ async function diagnostico() {
 }
 
 for (const [n, h] of Object.entries(CORES)) { const b = document.createElement('button'); b.className = 'cor'; b.style.background = h; b.title = n; b.setAttribute('aria-label', n); b.onclick = () => corEmTodos(h); $('#cores').append(b); }
-for (const p of [0,...EFEITOS_STICK]) { const b = document.createElement('button'); b.textContent = p ? EFEITOS[p] : 'Apagar'; b.onclick = () => prontos().forEach(a => a.efeito(p)); $('#efeitos').append(b); }
+for (const p of [0,8,1,2,3,4,5,6,9,10,11,12,13]) { const b = document.createElement('button'); b.textContent = p ? EFEITOS[p] : 'Apagar'; b.onclick = () => prontos().forEach(a => a.efeito(p)); $('#efeitos').append(b); }
 $('#salvar').onclick = () => { const h = $('#livre').value; if (!minhas.includes(h)) { minhas.push(h); guarda(); } };
+for (const [n, l] of Object.entries(TEMAS)) {
+  $('#fonte').append(new Option('Tema '+n, 'tema:'+n));
+  const b = document.createElement('button'); b.textContent = n; b.style.borderBottom = '4px solid'; b.style.borderImage = `linear-gradient(90deg, ${l.join(', ')}) 1`;
+  b.onclick = () => { $('#fonte').value = 'tema:'+n; iCor = 0; if (modo === 'musica') proximaCor(); else trocaModo('festa'); }; $('#temas').append(b); }
 $('#sorteia').onclick = () => { const h = corAleatoria(); $('#livre').value = h; corEmTodos(h); };
 $('#limpar').onclick = () => { minhas = []; guarda(); };
 $('#inter').oninput = e => { $('#segs').textContent = e.target.value.replace('.', ','); if (modo === 'festa') rodaFesta(); };
