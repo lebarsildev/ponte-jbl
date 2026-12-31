@@ -38,7 +38,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<p class="mut">Página v2. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
 <div class="row"><button class="main" id="addCaixa">Conectar a Encore</button><button class="main" id="addStick">Conectar o Stick</button></div>
 <label class="mut"><input type="checkbox" id="todos"> Mostrar todos os aparelhos Bluetooth (use se o seu não aparecer)</label>
 <div id="lista"></div>
@@ -123,30 +123,55 @@ function aviso(t) { $('#aviso').hidden = !t; $('#aviso').textContent = t || ''; 
 
 class Aparelho {
   constructor(bt, tipo) { this.bt = bt; this.tipo = tipo; this.nome = bt.name || (tipo === 'stick' ? 'PartyLight Stick' : 'PartyBox');
-    this.buf = []; this.esperas = []; this.fila = new Map(); this.estado = 'conectando'; this.luz = null; this.efeitos = null; this.trava = Promise.resolve(); this.fim = false; this.ger = 0;
+    this.buf = []; this.esperas = []; this.fila = new Map(); this.estado = 'conectando'; this.luz = null; this.efeitos = null; this.trava = Promise.resolve(); this.fim = false; this.ger = 0; this.ouvidos = []; this.canais = []; this.escutas = []; this.testes = []; this.recebidos = 0; this.enviados = 0; this.erros = new Set();
     bt.addEventListener('gattserverdisconnected', () => this.caiu()); }
   async conectar() {
     const ger = ++this.ger;
-    this.buf = []; this.muda('conectando');
-    const srv = await this.bt.gatt.connect();
-    const s = await srv.getPrimaryService(SERVICO);
-    this.tx = await s.getCharacteristic(TX);
-    let rx = await s.getCharacteristic(RX).catch(() => null);
-    if (!rx || !(rx.properties.notify || rx.properties.indicate)) rx = this.tx;
-    if (this.rx) this.rx.removeEventListener('characteristicvaluechanged', this.ouvir);
-    this.ouvir = e => { const v = e.target.value; this.recebe(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); };
-    rx.addEventListener('characteristicvaluechanged', this.ouvir); this.rx = rx;
-    await rx.startNotifications();
-    // Modelos antigos ignoram os primeiros comandos: insiste até responder.
-    let info = null;
-    for (let i = 0; i < 8 && !info && this.bt.gatt.connected; i++) info = await this.pede(0x11, [], 0x12, 1000);
+    this.muda('conectando');
+    let info = await this.abre();
+    // Mudo: solta a conexão (pode haver uma antiga presa) e tenta de novo, depois troca o jeito de escrever.
+    if (!info && ger === this.ger && !this.fim) {
+      this.testes.push('reconexão'); log(`${this.nome}: sem resposta, reconectando`);
+      if (this.bt.gatt.connected) this.bt.gatt.disconnect();
+      await espera(2000); if (ger !== this.ger || this.fim) return;
+      info = await this.abre();
+    }
+    if (!info && this.tx.properties.write && this.tx.properties.writeWithoutResponse && this.tx.writeValueWithoutResponse) {
+      this.testes.push('escrita sem confirmação'); this.semConf = true;
+      for (let i = 0; i < 3 && !info && this.bt.gatt.connected; i++) info = await this.pede(0x11, [], 0x12, 1000);
+      if (!info) this.semConf = false;
+    }
     if (ger !== this.ger || this.fim) return;
     if (!this.bt.gatt.connected) throw new Error('a conexão caiu');
     this.info = info ? campos(info) : null;
-    await this.lerLuz();
+    if (info) await this.lerLuz();
     clearInterval(this.bat); this.bat = setInterval(() => this.escreve(quadro(0xEA)).catch(() => {}), 5000);
     this.muda(info ? 'pronto' : 'mudo');
   }
+  // Abre a conexão, escuta tudo o que o serviço oferece e insiste até o aparelho responder.
+  async abre() {
+    this.buf = [];
+    const srv = await this.bt.gatt.connect();
+    const s = await srv.getPrimaryService(SERVICO);
+    this.tx = await s.getCharacteristic(TX);
+    let cs = []; try { cs = await s.getCharacteristics(); } catch {}
+    if (!cs.length) cs = [await s.getCharacteristic(RX).catch(() => null), this.tx].filter(Boolean);
+    const curto = c => c.uuid ? c.uuid.slice(-4) : '?', pr = c => ['read','write','writeWithoutResponse','notify','indicate'].filter(k => c.properties[k]).join('+') || 'nenhuma';
+    this.canais = cs.map(c => `${curto(c)}: ${pr(c)}`); this.escutas = [];
+    this.solta();
+    // ...0001 primeiro: é o canal normal de resposta.
+    cs = cs.filter(c => c.properties.notify || c.properties.indicate).sort((a, b) => (b.uuid === RX) - (a.uuid === RX));
+    for (const c of cs) {
+      const f = e => { const v = e.target.value; if (!v) return; const b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength); this.recebidos += b.length; this.recebe(b); };
+      c.addEventListener('characteristicvaluechanged', f); this.ouvidos.push([c, f]);
+      try { await c.startNotifications(); this.escutas.push(curto(c) + ' ok'); }
+      catch (e) { this.escutas.push(`${curto(c)} falhou (${e.name})`); log(`${this.nome}: escuta ${curto(c)}: ${e.name}: ${e.message}`); }
+    }
+    let info = null;
+    for (let i = 0; i < 6 && !info && this.bt.gatt.connected; i++) info = await this.pede(0x11, [], 0x12, 1000);
+    return info;
+  }
+  solta() { this.ouvidos.splice(0).forEach(([c, f]) => c.removeEventListener('characteristicvaluechanged', f)); }
   muda(e) { this.estado = e; log(`${this.nome}: ${e}`); desenha(); }
   async caiu() {
     clearInterval(this.bat); this.esperas.splice(0).forEach(w => w.fn(null)); this.fila.clear();
@@ -155,7 +180,7 @@ class Aparelho {
       try { this.estado = 'conectando'; await this.conectar(); return; } catch (e) { log(`${this.nome}: ${e.message}`); } }
     if (!this.fim) this.muda('desconectado');
   }
-  sair() { this.fim = true; clearInterval(this.bat); if (this.bt.gatt.connected) this.bt.gatt.disconnect(); }
+  sair() { this.fim = true; clearInterval(this.bat); this.solta(); if (this.bt.gatt.connected) this.bt.gatt.disconnect(); }
   recebe(b) {
     this.buf.push(...b);
     while (this.buf.length) {
@@ -177,10 +202,13 @@ class Aparelho {
     this.luz = l; if (this.tipo === 'caixa') espelhar(l); }
   async escreve(b) {
     if (b[1] !== 0xEA) log(`→ ${this.nome}: ${hex(b)}`);
-    const p = this.tx.properties;   // o Bluefy (iPhone) pode só ter writeValue
-    if (p.write && this.tx.writeValueWithResponse) return this.tx.writeValueWithResponse(b);
-    if (!p.write && this.tx.writeValueWithoutResponse) return this.tx.writeValueWithoutResponse(b);
-    return this.tx.writeValue(b);
+    const p = this.tx.properties, conf = p.write && !this.semConf;   // o Bluefy (iPhone) pode só ter writeValue
+    try {
+      if (conf && this.tx.writeValueWithResponse) await this.tx.writeValueWithResponse(b);
+      else if (!conf && this.tx.writeValueWithoutResponse) await this.tx.writeValueWithoutResponse(b);
+      else await this.tx.writeValue(b);
+      this.enviados++;
+    } catch (e) { this.erros.add(`${e.name}: ${e.message}`); throw e; }
   }
   // Uma troca por vez; devolve os dados da resposta ou null.
   pede(cmd, dados=[], resp=0, limite=900) {
@@ -196,7 +224,7 @@ class Aparelho {
   // Só o valor mais novo de cada chave é enviado, para não acumular atraso.
   poe(chave, q) { this.fila.delete(chave); this.fila.set(chave, q); if (!this.rodando) this.rodando = this.esvazia().finally(() => { this.rodando = null; }); }
   async esvazia() { while (this.fila.size) { const [k, q] = this.fila.entries().next().value; this.fila.delete(k);
-    const r = await this.pede(q[1], [...q.slice(3)]);
+    const r = await this.pede(q[1], [...q.slice(3)], 0, this.estado === 'mudo' ? 80 : 900);
     if (r && r[1] !== 0) { log(`${this.nome}: recusou ${hex(q)}`); this.recusou = true; if (k === 'efeito') this.fixo = false; desenha(); } } }
   aceita(p) { return (this.efeitos || (this.tipo === 'stick' ? EFEITOS_STICK : Object.keys(EFEITOS).map(Number))).includes(p); }
   cor(c) { if (this.tipo === 'stick' && !this.fixo) { this.poe('efeito', qEfeito(8)); this.fixo = true; } this.poe('cor', qCor(c)); }
@@ -205,7 +233,7 @@ class Aparelho {
 
 const aparelhos = [];
 const prontos = tipo => aparelhos.filter(a => (a.estado === 'pronto' || a.estado === 'mudo') && (!tipo || a.tipo === tipo));
-const TEXTO = {conectando:'Conectando…',pronto:'Conectado',mudo:'Conectado, mas não responde. Feche o app JBL e reconecte.',reconectando:'Reconectando…',desconectado:'Desconectado'};
+const TEXTO = {conectando:'Conectando…',pronto:'Conectado',mudo:'Conectado, mas não responde. Outro celular ou o app JBL pode estar no controle. Mesmo assim, teste uma cor.',reconectando:'Reconectando…',desconectado:'Desconectado'};
 function desenha() {
   $('#lista').replaceChildren(...aparelhos.map(a => { const d = document.createElement('div'); d.className = 'dev';
     const t = document.createElement('div'), s = document.createElement('small'), b = document.createElement('button');
@@ -299,10 +327,12 @@ function trocaModo(m) { modo = m; voltaEspelho++; paraMusica(); clearInterval(re
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v2 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
+    r.push(`  canais: ${a.canais.join(' | ')}`, `  escuta: ${a.escutas.join(' | ') || 'nenhuma'}`);
+    if (a.testes.length) r.push('  tentativas extras: ' + a.testes.join(', '));
     const i = await a.pede(0x11, [], 0x12, 1500), c = i && campos(i);
     if (c) { r.push(`  produto: ${c[0x31] ? hex(c[0x31]) : '?'}  firmware: ${c[0x41] ? hex(c[0x41]) : '?'}`);
       r.push('  outros campos: ' + Object.keys(c).map(k => (+k).toString(16)).join(' ')); } else r.push('  informações: sem resposta');
@@ -310,6 +340,7 @@ async function diagnostico() {
     r.push('  luz: ' + (l ? hex(l) : 'sem resposta (não dá para copiar a luz deste aparelho)'));
     const f = await a.pede(0xA1, [], 0xA2, 1500);
     if (f) { const g = campos(f, 0); r.push('  recursos: ' + hex(f)); for (const k in RECURSOS) r.push(`    ${RECURSOS[k]}: ${g[k] ? (g[k][0] === 1 ? 'sim' : 'não') : 'não informado'}`); } else r.push('  recursos: sem resposta');
+    r.push(`  enviados: ${a.enviados} · bytes recebidos: ${a.recebidos} · erros de envio: ${[...a.erros].join('; ') || 'nenhum'}`);
   }
   $('#rel').textContent = r.join('\n'); $('#rel').hidden = $('#copiar').hidden = false; $('#diag').disabled = false;
 }
@@ -320,6 +351,8 @@ $('#salvar').onclick = () => { const h = $('#livre').value; if (!minhas.includes
 $('#limpar').onclick = () => { minhas = []; guarda(); };
 $('#inter').oninput = e => { $('#segs').textContent = e.target.value.replace('.', ','); if (modo === 'festa') rodaFesta(); };
 mostraMinhas();
+// Libera os aparelhos ao sair, para não deixar conexão presa.
+addEventListener('pagehide', () => aparelhos.forEach(a => { try { a.bt.gatt.disconnect(); } catch {} }));
 $('#livre').oninput = e => corEmTodos(e.target.value);
 $('#addCaixa').onclick = () => adicionar('caixa'); $('#addStick').onclick = () => adicionar('stick');
 $('#intens').oninput = e => prontos('stick').forEach(a => a.poe('i', qValor(0x45, +e.target.value)));
