@@ -23,6 +23,7 @@ button:disabled{opacity:.45;cursor:default}
 .dev{display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
 .dev small{color:var(--mut);display:block}.ok{color:var(--ok)}.bad{color:var(--bad)}
 label{display:block;margin:8px 0}input[type=range]{width:100%;accent-color:var(--ac)}
+select{font:inherit;color:var(--tx);background:#2c2521;border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px;width:100%}
 input[type=color]{width:60px;height:44px;border:1px solid var(--line);border-radius:8px;background:none}
 #aviso{border-color:var(--bad)}[hidden]{display:none!important}
 pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Consolas,monospace;max-height:300px;overflow:auto;margin:10px 0 0;color:var(--mut)}
@@ -38,7 +39,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Página v5. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<p class="mut">Página v6. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
 <div class="row"><button class="main" id="addCaixa">Conectar a Encore</button><button class="main" id="addStick">Conectar o Stick</button></div>
 <label class="mut"><input type="checkbox" id="todos"> Mostrar todos os aparelhos Bluetooth (use se o seu não aparecer)</label>
 <div id="lista"></div>
@@ -56,6 +57,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 <div data-painel="manual">
 <p class="mut" style="margin-top:12px">A cor escolhida vai para todos os aparelhos conectados.</p>
 <div class="row" id="cores"></div>
+<div class="row" style="margin-top:10px"><button class="main" id="sorteia">Cor aleatória</button></div>
 <div class="row" style="margin-top:10px"><label for="livre" style="margin:0">Outra cor</label><input type="color" id="livre" value="#ff6a1a"></div>
 <div class="row" style="margin-top:10px"><button id="salvar">Salvar esta cor</button><button id="limpar" hidden>Apagar cores salvas</button></div>
 <div class="row" id="minhas" style="margin-top:10px"></div>
@@ -81,7 +83,8 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 </section>
 
 <section>
-<label style="margin:0"><input type="checkbox" id="soMinhas"> Usar só as minhas cores salvas no ritmo e na festa</label>
+<label for="fonte" style="margin-top:0">Cores usadas no ritmo e na festa</label>
+<select id="fonte"><option value="paleta">As 9 cores da página</option><option value="aleatoria">Aleatórias (qualquer cor)</option><option value="minhas">Só as minhas cores salvas</option></select>
 </section>
 
 <section>
@@ -327,8 +330,14 @@ let som = null, relogio = null, iCor = 0;
 let minhas = []; try { minhas = (JSON.parse(localStorage.getItem('cores')) || []).filter(h => /^#[0-9a-f]{6}$/i.test(h)); } catch {}
 function guarda() { try { localStorage.setItem('cores', JSON.stringify(minhas)); } catch {} mostraMinhas(); }
 function mostraMinhas() { $('#limpar').hidden = !minhas.length; $('#minhas').replaceChildren(...minhas.map(h => { const b = document.createElement('button'); b.className = 'cor'; b.style.background = h; b.setAttribute('aria-label', 'Cor salva '+h); b.onclick = () => corEmTodos(h); return b; })); }
+// Cor viva qualquer, sempre bem diferente da anterior (pelo menos 60 graus no círculo de cores).
+let tom = Math.random()*360;
+function corAleatoria() { tom = (tom + 60 + Math.random()*240) % 360;
+  const f = n => { const k = (n + tom/60) % 6; return Math.round(255*(1 - Math.max(0, Math.min(k, 4-k, 1)))); };
+  return '#' + [f(5), f(3), f(1)].map(x => x.toString(16).padStart(2, '0')).join(''); }
 // Sorteia uma cor diferente da atual.
-function proximaCor() { const l = $('#soMinhas').checked && minhas.length ? minhas : Object.values(CORES);
+function proximaCor() { const fonte = $('#fonte').value; if (fonte === 'aleatoria') return corEmTodos(corAleatoria());
+  const l = fonte === 'minhas' && minhas.length ? minhas : Object.values(CORES);
   iCor = l.length > 1 ? (iCor + 1 + Math.floor(Math.random()*(l.length-1))) % l.length : 0; corEmTodos(l[iCor]); }
 function rodaFesta() { clearInterval(relogio); proximaCor(); relogio = setInterval(proximaCor, $('#inter').value*1000); }
 async function ligaMusica() {
@@ -385,7 +394,7 @@ async function testeGuiado() {
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [`Página v5 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v6 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
@@ -407,6 +416,7 @@ async function diagnostico() {
 for (const [n, h] of Object.entries(CORES)) { const b = document.createElement('button'); b.className = 'cor'; b.style.background = h; b.title = n; b.setAttribute('aria-label', n); b.onclick = () => corEmTodos(h); $('#cores').append(b); }
 for (const p of [0,...EFEITOS_STICK]) { const b = document.createElement('button'); b.textContent = p ? EFEITOS[p] : 'Apagar'; b.onclick = () => prontos().forEach(a => a.efeito(p)); $('#efeitos').append(b); }
 $('#salvar').onclick = () => { const h = $('#livre').value; if (!minhas.includes(h)) { minhas.push(h); guarda(); } };
+$('#sorteia').onclick = () => { const h = corAleatoria(); $('#livre').value = h; corEmTodos(h); };
 $('#limpar').onclick = () => { minhas = []; guarda(); };
 $('#inter').oninput = e => { $('#segs').textContent = e.target.value.replace('.', ','); if (modo === 'festa') rodaFesta(); };
 mostraMinhas();
