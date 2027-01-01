@@ -39,7 +39,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Página v11. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<p class="mut">Página v12. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
 <div class="row"><button class="main" id="addCaixa">Conectar a Encore</button><button class="main" id="addStick">Conectar o Stick</button></div>
 <label class="mut"><input type="checkbox" id="todos"> Mostrar todos os aparelhos Bluetooth (use se o seu não aparecer)</label>
 <div id="lista"></div>
@@ -76,7 +76,9 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 <div class="row" style="margin-top:10px"><label for="livre" style="margin:0">Outra cor</label><input type="color" id="livre" value="#ff6a1a"></div>
 <div class="row" style="margin-top:10px"><button id="salvar">Salvar esta cor</button><button id="limpar" hidden>Apagar cores salvas</button></div>
 <div class="row" id="minhas" style="margin-top:10px"></div>
-<p style="margin:14px 0 8px">Efeito</p><div class="row" id="efeitos"></div>
+<p style="margin:14px 0 8px">Efeito dos Sticks <span class="mut">(todos começam juntos)</span></p><div class="row" id="efSticks"></div>
+<p id="estManual" role="status" style="margin-top:10px"></p>
+<p style="margin:14px 0 8px">Efeito da caixa</p><div class="row" id="efeitos"></div>
 </div>
 
 <div data-painel="espelho" hidden>
@@ -288,6 +290,7 @@ class Aparelho {
   poe(chave, q) { this.fila.delete(chave); this.fila.set(chave, q); if (!this.rodando) this.rodando = this.esvazia().finally(() => { this.rodando = null; }); }
   async esvazia() { while (this.fila.size) { const [k, q] = this.fila.entries().next().value; this.fila.delete(k);
     const r = await this.pede(q[1], [...q.slice(3)], 0, this.estado === 'mudo' ? 80 : 900);
+    if (k === 'efeito' && r && r[1] === 0) this.visto = q[q.length-1];
     if (r && r[1] !== 0) { log(`${this.nome}: recusou ${hex(q)}`); this.recusou = true; if (k === 'efeito') this.fixo = false; desenha(); } } }
   aceita(p) { return (this.efeitos || (this.tipo === 'stick' ? EFEITOS_STICK : Object.keys(EFEITOS).map(Number))).includes(p); }
   get receita() { const l = RECEITAS[this.tipo]; let id; try { id = localStorage.getItem('receita:'+this.nome); } catch {} return l.find(x => x.id === id) || l[0]; }
@@ -464,8 +467,41 @@ async function largada(sticks, ef, pausa) {
   await Promise.all(sticks.map(a => a.pede(0x33, [0, 0x31, 1, 0]))); await espera(pausa);
   const max = Math.max(...sticks.map(a => a.demora));
   const rs = await Promise.all(sticks.map(async a => { await espera(max - a.demora); return a.pede(0x33, [0, 0x31, 1, ef]); }));
+  sticks.forEach((a, i) => { if (rs[i] && rs[i][1] === 0) a.visto = ef; });
   log('Largada: ' + sticks.map(a => `${Math.round(a.demora)} ms`).join(' / '));
   return sticks.filter((a, i) => !(rs[i] && rs[i][1] === 0));
+}
+/* Efeito manual: o mesmo em todos os Sticks, com largada conjunta. Só vale o último toque. */
+let pedido = 0, ocupado = false;
+async function efeitoSticks(p, cor) {
+  const v = ++pedido, dizer = t => { $('#estManual').textContent = t; };
+  while (ocupado) { await espera(50); if (v !== pedido) return; }
+  const st = prontos('stick'); if (!st.length) return dizer('Conecte os Sticks antes.');
+  ocupado = true;
+  try {
+    dizer('Alinhando…');
+    for (const a of st) { a.base = p; a.fixo = true; if (p && cor) a.poe('cor0', qCor(cor)); }
+    await Promise.all(st.map(a => a.rodando));
+    if (!p) { await Promise.all(st.map(a => a.pede(0x33, [0, 0x31, 1, 0]))); st.forEach(a => { a.base = 0; a.fixo = false; a.visto = 0; }); return dizer('Sticks apagados.'); }
+    await largada(st, p, 300); await espera(500); const t = [];
+    for (const [i, a] of st.entries()) { a.luz = null; await a.lerLuz(); const e = a.luz?.efeito; t.push(`Stick ${i+1}: ${e === undefined ? 'não respondeu' : (EFEITOS[e] || 'efeito '+e) + (e === p ? ' ✓' : ' (deveria ser '+EFEITOS[p]+')')}`); }
+    dizer(t.join(' · ') + (st.length === 1 ? '. Só 1 Stick está conectado.' : ''));
+  } finally { ocupado = false; }
+}
+/* Botão físico: se um Stick mudar sozinho de efeito, os outros acompanham. */
+let vigiando = false;
+async function vigia() {
+  const st = prontos('stick'); if (modo !== 'manual' || ocupado || vigiando || st.length < 2) return;
+  vigiando = true;
+  try { for (const a of st) {
+    const p0 = pedido, antes = a.visto; a.luz = null; await a.lerLuz(); const l = a.luz, e = l?.efeito;
+    if (ocupado || modo !== 'manual' || p0 !== pedido || a.rodando || a.visto !== antes) return;
+    if (e === undefined || e === antes) continue;
+    a.visto = e; if (antes === undefined) continue;
+    log(`${a.nome}: efeito trocado no botão para ${EFEITOS[e] || e}`);
+    if (e >= 9 && e <= 13) { efeitoSticks(e, l.cor); return; }
+    if (e) $('#estManual').textContent = `Um Stick foi para ${EFEITOS[e] || 'o efeito '+e}, que mistura desenhos e não fica igual nos dois. Escolha um efeito da lista.`;
+  } } finally { vigiando = false; }
 }
 function paraAlinhador() { clearInterval(alinhador); alinhador = null; }
 async function configuraESolta() {
@@ -533,7 +569,7 @@ async function testeGuiado() {
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [`Página v11 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v12 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
@@ -553,7 +589,9 @@ async function diagnostico() {
 }
 
 for (const [n, h] of Object.entries(CORES)) { const b = document.createElement('button'); b.className = 'cor'; b.style.background = h; b.title = n; b.setAttribute('aria-label', n); b.onclick = () => corEmTodos(h); $('#cores').append(b); }
-for (const p of [0,13,1,2,3,4,5,6,9,10,11,12]) { const b = document.createElement('button'); b.textContent = p ? EFEITOS[p] : 'Apagar'; b.onclick = () => prontos().forEach(a => a.efeito(p)); $('#efeitos').append(b); }
+for (const p of [0,1,2,3,4,5,6]) { const b = document.createElement('button'); b.textContent = p ? EFEITOS[p] : 'Apagar'; b.onclick = () => prontos('caixa').forEach(a => a.efeito(p)); $('#efeitos').append(b); }
+for (const p of [0,13,10,9,11,12]) { const b = document.createElement('button'); b.textContent = p ? EFEITOS[p] : 'Apagar'; b.onclick = () => efeitoSticks(p); $('#efSticks').append(b); }
+setInterval(vigia, 1500);
 $('#salvar').onclick = () => { const h = $('#livre').value; if (!minhas.includes(h)) { minhas.push(h); guarda(); } };
 for (const [n, l] of Object.entries(TEMAS)) {
   $('#fonte').append(new Option('Tema '+n, 'tema:'+n));
