@@ -39,7 +39,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Página v10. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<p class="mut">Página v11. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
 <div class="row"><button class="main" id="addCaixa">Conectar a Encore</button><button class="main" id="addStick">Conectar o Stick</button></div>
 <label class="mut"><input type="checkbox" id="todos"> Mostrar todos os aparelhos Bluetooth (use se o seu não aparecer)</label>
 <div id="lista"></div>
@@ -58,7 +58,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 <div data-painel="auto" hidden>
 <p class="mut" style="margin-top:12px">Conecte todos os Sticks antes. Eles recebem o mesmo efeito, cor e velocidade, e começam no mesmo instante.</p>
 <label for="autoEf">Efeito dos Sticks</label>
-<select id="autoEf"><option value="10">Bounce</option><option value="9">Loop</option><option value="11">Trim</option><option value="12">Switch</option></select>
+<select id="autoEf"><option value="13">Cor parada (igual em todos)</option><option value="10">Bounce</option><option value="9">Loop</option><option value="11">Trim</option><option value="12">Switch</option></select>
 <p class="mut" style="margin:6px 0 0">O Neon não aparece aqui porque parece misturar vários movimentos, e cada Stick acaba em um diferente.</p>
 <label for="autoCor" style="margin-top:12px">Cor</label>
 <select id="autoCor"><option value="varia">Várias cores (o show de cada aparelho)</option></select>
@@ -86,6 +86,9 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <div data-painel="festa" hidden>
 <p class="mut" style="margin-top:12px">Troca a cor de todos sozinho, no intervalo escolhido.</p>
+<label for="mov">Movimento dos Sticks</label>
+<select id="mov"><option value="pulsar">Pulsar juntos (a página comanda)</option><option value="parado">Cor parada</option><option value="10">Bounce</option><option value="9">Loop</option><option value="11">Trim</option><option value="12">Switch</option></select>
+<p id="estFesta" role="status" style="margin-top:12px"></p>
 <label>Nova cor a cada <b id="segs">3</b> s<input type="range" id="inter" min="0.5" max="15" step="0.5" value="3"></label>
 </div>
 
@@ -132,7 +135,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
    Referências (MIT): BaggaBruh/jbl-partybox-ha e pauci/ha-jbl-partybox. */
 const UU = n => `65786365-6c70-6f69-6e74-2e636f6d${n}`;
 const SERVICO = UU('0000'), RX = UU('0001'), TX = UU('0002');
-const EFEITOS = {1:'Rock',2:'Neon',3:'Club',4:'Flow',5:'Ripple',6:'Cross',7:'Flash',8:'Cor fixa',9:'Loop',10:'Bounce',11:'Trim',12:'Switch',13:'Freeze'};
+const EFEITOS = {1:'Rock',2:'Neon',3:'Club',4:'Flow',5:'Ripple',6:'Cross',7:'Flash',8:'Show próprio',9:'Loop',10:'Bounce',11:'Trim',12:'Switch',13:'Cor parada'};
 const EFEITOS_STICK = [2,8,9,10,11,12,13];
 const CORES = {Vermelho:'#ff0000',Laranja:'#ff4800',Amarelo:'#ffd200',Verde:'#00ff28',Ciano:'#00dcff',Azul:'#0032ff',Roxo:'#8c00ff',Rosa:'#ff0090',Branco:'#ffffff'};
 const TEMAS = {'Réveillon':['#ffffff','#ffb428','#ffdc8c'],Neon:['#ff00c8','#00ffe0','#7dff00','#8c00ff'],Praia:['#00c8ff','#0050ff','#ffb000','#ff5a3c'],'Romântico':['#ff0030','#ff0078','#b400ff'],Brasil:['#00c832','#ffd200','#0032ff']};
@@ -144,12 +147,12 @@ const rgbDe = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16));
 const qEfeito = p => quadro(0x33, [0, 0x31, 1, p]);
 const qCor = c => quadro(0x33, [0, 0x36, 1, 1, 0x32, 3, ...c]);
 const qValor = (t, v) => quadro(0x33, [0, t, 1, v]);
-// Formas de mandar cor. O modo 8 é cor fixa no Stick, mas nas caixas antigas é o show personalizado.
+// Formas de mandar cor. O modo 8 é um show personalizado (animado), tanto na caixa quanto no Stick.
 const separado = c => [quadro(0x33, [0, 0x36, 1, 1]), quadro(0x33, [0, 0x32, 3, ...c])];
 const RECEITAS = {
   caixa: [ {id:'neon', nome:'Neon + cor', ef:2}, {id:'flow', nome:'Flow + cor', ef:4}, {id:'rock', nome:'Rock + cor', ef:1}, {id:'club', nome:'Club + cor', ef:3},
            {id:'neon2', nome:'Neon + cor em dois comandos', ef:2, cor:separado}, {id:'freeze', nome:'Freeze + cor', ef:13}, {id:'fixa', nome:'modo 8 + cor', ef:8} ],
-  stick: [ {id:'fixa', nome:'cor fixa', ef:8}, {id:'freeze', nome:'Freeze + cor', ef:13} ] };
+  stick: [ {id:'freeze', nome:'Congelar + cor', ef:13} ] };
 function campos(d, i=1) { const o = {}; while (i+2 <= d.length) { const n = d[i+1]; o[d[i]] = [...d.slice(i+2, i+2+n)]; i += 2+n; } return o; }
 
 const linhas = [];
@@ -291,11 +294,12 @@ class Aparelho {
   cor(c) {
     const rc = this.receita, t = performance.now();
     // No Stick, reforça a cor fixa de tempos em tempos. Na caixa, o modo só vai quando precisa.
-    if (!this.fixo || (this.tipo === 'stick' && t - (this.fixoEm || 0) > 10000)) { this.poe('efeito', qEfeito(rc.ef)); this.fixo = true; this.fixoEm = t; }
+    const ef = this.base || rc.ef;   // base: movimento escolhido no modo festa
+    if (!this.fixo || (this.tipo === 'stick' && ef === 13 && t - (this.fixoEm || 0) > 10000)) { this.poe('efeito', qEfeito(ef)); this.fixo = true; this.fixoEm = t; }
     (rc.cor ? rc.cor(c) : [qCor(c)]).forEach((q, n) => this.poe('cor'+n, q));
   }
   efeito(p) {
-    if (this.tipo === 'caixa') { if (p === 8) p = this.receita.ef; this.fixo = p !== 0; } else this.fixo = p === 8;
+    if (this.tipo === 'caixa') { if (p === 8) p = this.receita.ef; this.fixo = p !== 0; } else { if (p === 8) p = 13; this.fixo = p === 13; }
     if (p === 0 || this.aceita(p)) this.poe('efeito', qEfeito(p)); else log(`${this.nome}: não tem o efeito ${EFEITOS[p]}`);
   }
 }
@@ -323,7 +327,7 @@ async function adicionar(tipo) {
     return; }
   if (aparelhos.some(x => x.bt.id === bt.id)) return aviso('Esse aparelho já está na lista.');
   const a = new Aparelho(bt, tipo); aparelhos.push(a); desenha();
-  try { await a.conectar(); } catch (e) { log(`${a.nome}: ${e.name}: ${e.message}`); a.sair();
+  try { await a.conectar(); if (modo === 'festa') iniciaFesta(); } catch (e) { log(`${a.nome}: ${e.name}: ${e.message}`); a.sair();
     if (aparelhos.includes(a)) aparelhos.splice(aparelhos.indexOf(a), 1); desenha();
     aviso(e.name === 'NotFoundError' ? `${a.nome} não mostrou o serviço de controle. Se ela estiver ligada ao áudio deste aparelho, desconecte nas configurações de Bluetooth e tente de novo.`
       : `Não consegui conectar em ${a.nome}. Feche o app JBL no celular, chegue mais perto e tente de novo.`); }
@@ -413,6 +417,27 @@ function proximaCor() {
   varios.forEach((a, i) => a.cor(rgbDe(hs[i])));
 }
 function rodaFesta() { clearInterval(relogio); proximaCor(); relogio = setInterval(proximaCor, $('#inter').value*1000); }
+/* Festa: todos os Sticks no mesmo efeito, com largada conjunta, e a página confere cada um. */
+let voltaFesta = 0, onda = null;
+function paraFesta() { voltaFesta++; clearInterval(relogio); const tinha = onda; clearInterval(onda); onda = null;
+  aparelhos.forEach(a => { if (a.base) { a.base = 0; a.fixo = false; } });
+  if (tinha) prontos('stick').forEach(a => a.poe('i', qValor(0x45, +$('#intens').value))); }
+async function iniciaFesta() {
+  paraFesta(); const v = voltaFesta, mv = $('#mov').value, ef = +mv || 13, dizer = t => { $('#estFesta').textContent = t; };
+  if (!prontos().length) return dizer('Conecte a Encore e os Sticks.');
+  dizer('Alinhando…'); const sticks = prontos('stick');
+  sticks.forEach(a => { a.base = ef; a.fixo = false; });
+  rodaFesta(); await Promise.all(sticks.map(a => a.rodando));
+  if (v !== voltaFesta) return;
+  if (+mv && sticks.length) await largada(sticks, ef, 300);
+  if (v !== voltaFesta) return;
+  if (mv === 'pulsar') { let n = 0; const f = [1, 0.55, 0.2, 0.55];
+    onda = setInterval(() => { n = (n+1) % 4; const q = qValor(0x45, Math.round($('#intens').value*f[n])); prontos('stick').forEach(a => a.poe('i', q)); }, 350); }
+  await espera(1500); const t = [];
+  for (const [i, a] of sticks.entries()) { if (v !== voltaFesta) return; a.luz = null; await a.lerLuz(); const e = a.luz?.efeito;
+    t.push(`Stick ${i+1}: ${e === undefined ? 'não respondeu' : (EFEITOS[e] || 'efeito '+e) + (e === ef ? ' ✓' : ' (deveria ser '+EFEITOS[ef]+')')}`); }
+  if (v === voltaFesta) { log('Festa: ' + t.join(' · ')); dizer(sticks.length === 0 ? 'Nenhum Stick conectado.' : t.join(' · ') + (sticks.length === 1 ? '. Só 1 Stick está conectado: o outro segue o show dele. Conecte os dois.' : '')); }
+}
 async function ligaMusica() {
   $('#estMusica').textContent = 'Pedindo o microfone…';
   try {
@@ -470,10 +495,10 @@ async function configuraESolta() {
   dizer((feitos.length ? `Pronto: ${n} Stick${n === 1 ? '' : 's'}${feitos.length > n ? ' e a caixa' : ''}. ` + (ficar ? 'Deixe a página aberta para manter o alinhamento.' : 'Pode fechar a página.') : '')
     + (n === 1 ? ' Só um Stick estava conectado: para começarem juntos, conecte todos antes.' : '') + (conf.length ? ' ' + conf.join(' · ') + '.' : '') + (falhas.size ? ` Não confirmou: ${[...falhas].map(a => a.nome).join(' e ')}. Tente de novo.` : ''));
 }
-function trocaModo(m) { modo = m; voltaEspelho++; paraAlinhador(); paraMusica(); clearInterval(relogio);
+function trocaModo(m) { modo = m; voltaEspelho++; paraAlinhador(); paraMusica(); paraFesta();
   document.querySelectorAll('[data-modo]').forEach(b => b.setAttribute('aria-pressed', b.dataset.modo === m));
   document.querySelectorAll('[data-painel]').forEach(p => { p.hidden = p.dataset.painel !== m; });
-  if (m === 'espelho') rodaEspelho(); if (m === 'musica') ligaMusica(); if (m === 'festa') rodaFesta(); }
+  if (m === 'espelho') rodaEspelho(); if (m === 'musica') ligaMusica(); if (m === 'festa') iniciaFesta(); }
 
 /* Teste guiado: a pessoa diz se a luz mudou */
 let guiado = [];
@@ -508,7 +533,7 @@ async function testeGuiado() {
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [`Página v10 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v11 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
@@ -528,7 +553,7 @@ async function diagnostico() {
 }
 
 for (const [n, h] of Object.entries(CORES)) { const b = document.createElement('button'); b.className = 'cor'; b.style.background = h; b.title = n; b.setAttribute('aria-label', n); b.onclick = () => corEmTodos(h); $('#cores').append(b); }
-for (const p of [0,8,1,2,3,4,5,6,9,10,11,12,13]) { const b = document.createElement('button'); b.textContent = p ? EFEITOS[p] : 'Apagar'; b.onclick = () => prontos().forEach(a => a.efeito(p)); $('#efeitos').append(b); }
+for (const p of [0,13,1,2,3,4,5,6,9,10,11,12]) { const b = document.createElement('button'); b.textContent = p ? EFEITOS[p] : 'Apagar'; b.onclick = () => prontos().forEach(a => a.efeito(p)); $('#efeitos').append(b); }
 $('#salvar').onclick = () => { const h = $('#livre').value; if (!minhas.includes(h)) { minhas.push(h); guarda(); } };
 for (const [n, l] of Object.entries(TEMAS)) {
   $('#fonte').append(new Option('Tema '+n, 'tema:'+n));
@@ -543,6 +568,7 @@ $('#confere').onclick = async () => { const v = prontos('stick'), t = []; if (!v
   $('#estAuto').textContent = 'Agora: ' + t.join(' · '); };
 $('#sorteia').onclick = () => { const h = corAleatoria(); $('#livre').value = h; corEmTodos(h); };
 $('#limpar').onclick = () => { minhas = []; guarda(); };
+$('#mov').onchange = () => { if (modo === 'festa') iniciaFesta(); };
 $('#inter').oninput = e => { $('#segs').textContent = e.target.value.replace('.', ','); if (modo === 'festa') rodaFesta(); };
 mostraMinhas();
 // Libera os aparelhos ao sair, para não deixar conexão presa.
