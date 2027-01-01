@@ -39,8 +39,12 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Página v15. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
-<div class="row"><button class="main" id="addCaixa">Conectar a Encore</button><button class="main" id="addStick">Conectar o Stick</button></div>
+<p class="mut">Página v16. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<div class="row"><button class="main" id="tudo">Conectar tudo</button></div>
+<p id="estTudo" role="status" class="mut" style="margin:10px 0"></p>
+<label><input type="checkbox" id="sozinho"> Conectar sozinho ao abrir a página</label>
+<p class="mut" style="margin:12px 0 8px">Ou um por vez:</p>
+<div class="row"><button id="addCaixa">Conectar a Encore</button><button id="addStick">Conectar o Stick</button></div>
 <label class="mut"><input type="checkbox" id="todos"> Mostrar todos os aparelhos Bluetooth (use se o seu não aparecer)</label>
 <div id="lista"></div>
 </section>
@@ -215,7 +219,7 @@ class Aparelho {
   // Abre a conexão, escuta tudo o que o serviço oferece e insiste até o aparelho responder.
   async abre(vezes = 6) {
     this.buf = [];
-    const srv = await this.bt.gatt.connect();
+    const srv = await this.liga();
     const s = await srv.getPrimaryService(SERVICO);
     this.tx = await s.getCharacteristic(TX);
     let cs = []; try { cs = await s.getCharacteristics(); } catch {}
@@ -237,6 +241,9 @@ class Aparelho {
     this.direta = !!info && this.direta;   // só continua lendo direto se foi isso que funcionou
     return info;
   }
+  // Aparelho desligado pode deixar a conexão esperando para sempre.
+  async liga() { let t; const fim = new Promise((_, no) => { t = setTimeout(() => { try { this.bt.gatt.disconnect(); } catch {} no(new Error('tempo esgotado')); }, this.limite || 20000); });
+    try { return await Promise.race([this.bt.gatt.connect(), fim]); } finally { clearTimeout(t); } }
   solta() { this.ouvidos.splice(0).forEach(([c, f]) => c.removeEventListener('characteristicvaluechanged', f)); }
   muda(e) { this.estado = e; log(`${this.rot}: ${e}`); desenha(); }
   async caiu() {
@@ -337,25 +344,60 @@ function desenha() {
     const t = document.createElement('div'), s = document.createElement('small'), b = document.createElement('button');
     t.textContent = a.nome; s.textContent = TEXTO[a.estado] + (a.recusou ? ' Recusou um comando (veja o registro).' : '');
     s.className = a.estado === 'pronto' || a.estado === 'mudo' ? 'ok' : (a.estado === 'desconectado') ? 'bad' : '';
-    b.textContent = 'Remover'; b.onclick = () => { a.sair(); aparelhos.splice(aparelhos.indexOf(a), 1); desenha(); };
+    b.textContent = 'Remover'; b.onclick = () => { a.sair(); aparelhos.splice(aparelhos.indexOf(a), 1); jaTentei = false; $('#tudo').textContent = 'Conectar tudo'; desenha(); };
     t.append(s); d.append(t, b); return d; }));
 }
-async function adicionar(tipo) {
-  aviso('');
-  if (!navigator.bluetooth) return aviso('Este navegador não tem Bluetooth web. No iPhone, use o app Bluefy. No Android e no computador, use o Chrome.');
-  let bt;
-  try { bt = await navigator.bluetooth.requestDevice($('#todos').checked ? {acceptAllDevices:true, optionalServices:[SERVICO]}
-      : {filters:[{namePrefix:'JBL'},{namePrefix:'Party'}], optionalServices:[SERVICO]}); }
+const conhecidos = new Map();   // aparelhos já escolhidos nesta visita
+const tipoDe = (bt, pedido) => /stick|partylight/i.test(bt.name || '') ? 'stick' : /partybox|encore/i.test(bt.name || '') ? 'caixa' : pedido;
+// Abre a lista do navegador. Devolve o aparelho, null (cancelou ou falhou) ou 'toque' (o navegador quer outro toque).
+async function escolher() {
+  if (!navigator.bluetooth) { aviso('Este navegador não tem Bluetooth web. No iPhone, use o app Bluefy. No Android e no computador, use o Chrome.'); return null; }
+  try { const bt = await navigator.bluetooth.requestDevice($('#todos').checked ? {acceptAllDevices:true, optionalServices:[SERVICO]}
+      : {filters:[{namePrefix:'JBL'},{namePrefix:'Party'}], optionalServices:[SERVICO]});
+    conhecidos.set(bt.id, bt); return bt; }
   catch (e) { log(`Seleção: ${e.name}: ${e.message}`);
+    if (/gesture|activation/i.test(e.message)) return 'toque';
     if (e.name === 'SecurityError') aviso('O navegador bloqueou o Bluetooth nesta página: ' + e.message);
     else if (/adapter|not available|globally disabled/i.test(e.message)) aviso('Bluetooth desligado ou ausente neste aparelho. Ligue-o e tente de novo.');
-    return; }
-  if (aparelhos.some(x => x.bt.id === bt.id)) return aviso('Esse aparelho já está na lista.');
-  const a = new Aparelho(bt, tipo); a.num = Math.max(0, ...aparelhos.filter(x => x.tipo === tipo).map(x => x.num)) + 1; a.rot = (tipo === 'stick' ? 'Stick ' : 'Caixa ') + a.num; aparelhos.push(a); desenha();
-  try { await a.conectar(); if (modo === 'festa') iniciaFesta(); else if (tipo === 'stick' && modo === 'manual' && estilo !== null && prontos('stick').length > 1) { if (CENAS[estilo]) iniciaCena(estilo); else efeitoSticks(estilo); } } catch (e) { log(`${a.rot}: ${e.name}: ${e.message}`); a.sair();
+    return null; }
+}
+async function ligar(bt, tipo, quieto) {
+  if (aparelhos.some(x => x.bt.id === bt.id)) { if (!quieto) aviso('Esse aparelho já está na lista.'); return false; }
+  const a = new Aparelho(bt, tipo); a.limite = quieto ? 9000 : 20000; a.num = Math.max(0, ...aparelhos.filter(x => x.tipo === tipo).map(x => x.num)) + 1; a.rot = (tipo === 'stick' ? 'Stick ' : 'Caixa ') + a.num; aparelhos.push(a); desenha();
+  try { await a.conectar(); a.limite = 20000; if (modo === 'festa') iniciaFesta(); else if (tipo === 'stick' && modo === 'manual' && estilo !== null && prontos('stick').length > 1) { if (CENAS[estilo]) iniciaCena(estilo); else efeitoSticks(estilo); } return true; }
+  catch (e) { log(`${a.rot}: ${e.name}: ${e.message}`); a.sair();
     if (aparelhos.includes(a)) aparelhos.splice(aparelhos.indexOf(a), 1); desenha();
-    aviso(e.name === 'NotFoundError' ? `${a.nome} não mostrou o serviço de controle. Se ela estiver ligada ao áudio deste aparelho, desconecte nas configurações de Bluetooth e tente de novo.`
-      : `Não consegui conectar em ${a.nome}. Feche o app JBL no celular, chegue mais perto e tente de novo.`); }
+    if (!quieto) aviso(e.name === 'NotFoundError' ? `${a.nome} não mostrou o serviço de controle. Se ela estiver ligada ao áudio deste aparelho, desconecte nas configurações de Bluetooth e tente de novo.`
+      : `Não consegui conectar em ${a.nome}. Feche o app JBL no celular, chegue mais perto e tente de novo.`);
+    return false; }
+}
+async function adicionar(tipo) { aviso(''); const bt = await escolher(); if (bt && bt !== 'toque') await ligar(bt, tipoDe(bt, tipo)); }
+
+/* Conectar tudo: primeiro os aparelhos já autorizados, sem perguntar; depois abre a lista só para os que faltam. */
+let conjunto = {caixa:1, stick:2}; try { conjunto = {...conjunto, ...JSON.parse(localStorage.getItem('conjunto') || '{}')}; } catch {}
+const faltam = () => ['caixa','stick'].flatMap(t => Array(Math.max(0, conjunto[t] - aparelhos.filter(a => a.tipo === t).length)).fill(t));
+const nomeTipo = t => t === 'caixa' ? 'a Encore' : 'um Stick';
+let ligandoTudo = false, jaTentei = false;
+async function conectarTudo(semLista) {
+  if (ligandoTudo) return; ligandoTudo = true; aviso(''); const b = $('#tudo'), dizer = t => { $('#estTudo').textContent = t; }; b.disabled = true;
+  try {
+    if (!jaTentei && faltam().length) {
+      let lista = []; try { if (navigator.bluetooth?.getDevices) lista = await navigator.bluetooth.getDevices(); } catch (e) { log(`Lembrados: ${e.name}: ${e.message}`); }
+      log(`Lembrados pelo navegador: ${navigator.bluetooth?.getDevices ? lista.length : 'função ausente'}`);
+      lista.forEach(d => { if (!conhecidos.has(d.id)) conhecidos.set(d.id, d); });
+      for (const d of conhecidos.values()) { const t = tipoDe(d, null); if (!t || !faltam().includes(t) || aparelhos.some(a => a.bt.id === d.id)) continue;
+        dizer(`Conectando ${d.name || nomeTipo(t)}…`); await ligar(d, t, true); }
+      jaTentei = true;   // no próximo toque, vai direto à lista
+    }
+    const novos = [];
+    if (!semLista) for (const t of faltam()) { const n = faltam().length - novos.length; if (n <= 0) break;
+      dizer(`Escolha na lista: ${nomeTipo(t)}.`); const d = await escolher(); if (!d || d === 'toque') break;
+      if (!novos.some(x => x.id === d.id) && !aparelhos.some(a => a.bt.id === d.id)) novos.push(d); }
+    for (const d of novos) { dizer(`Conectando ${d.name || ''}…`); await ligar(d, tipoDe(d, faltam()[0] || 'stick')); }
+    const f = faltam(); if (!f.length) jaTentei = false;
+    b.textContent = f.length && aparelhos.length ? `Continuar: conectar ${nomeTipo(f[0])}` : f.length && jaTentei ? 'Escolher na lista' : 'Conectar tudo';
+    dizer(f.length ? (aparelhos.length || !semLista ? `Falta conectar: ${f.map(nomeTipo).join(', ')}. Toque no botão para continuar.` : 'Não achei aparelhos lembrados. Toque no botão para escolher na lista.') : 'Tudo conectado: ' + aparelhos.map(a => a.rot).join(', ') + '.');
+  } finally { b.disabled = false; ligandoTudo = false; }
 }
 let corAtual = null, cena = null;
 function corEmTodos(h) { corAtual = rgbDe(h); document.documentElement.style.setProperty('--now', h);
@@ -672,7 +714,7 @@ async function testeGuiado() {
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [`Página v15 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v16 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
@@ -727,6 +769,10 @@ mostraMinhas();
 // Libera os aparelhos ao sair, para não deixar conexão presa.
 addEventListener('pagehide', () => aparelhos.forEach(a => { try { a.bt.gatt.disconnect(); } catch {} }));
 $('#livre').oninput = e => tocaCor(e.target.value);
+$('#tudo').onclick = () => conectarTudo(false);
+try { $('#sozinho').checked = localStorage.getItem('sozinho') === '1'; } catch {}
+$('#sozinho').onchange = e => { try { localStorage.setItem('sozinho', e.target.checked ? '1' : '0'); } catch {} };
+if ($('#sozinho').checked && navigator.bluetooth) setTimeout(() => conectarTudo(true), 300);
 $('#addCaixa').onclick = () => adicionar('caixa'); $('#addStick').onclick = () => adicionar('stick');
 $('#intens').oninput = e => prontos('stick').forEach(a => a.poe('i', qValor(0x45, +e.target.value)));
 document.querySelectorAll('[data-tras]').forEach(b => { b.onclick = () => prontos('stick').forEach(a => a.poe('t', qValor(0x49, +b.dataset.tras))); });
@@ -734,7 +780,7 @@ $('#veloc').oninput = e => prontos('stick').forEach(a => a.poe('v', qValor(0x46,
 document.querySelectorAll('[data-modo]').forEach(b => { b.onclick = () => trocaModo(b.dataset.modo); });
 $('#diag').onclick = diagnostico; $('#guiar').onclick = testeGuiado;
 $('#copiar').onclick = e => copiaTexto($('#rel').textContent, e.target);
-$('#copiaLog').onclick = e => copiaTexto([`Página v15 · ${navigator.userAgent}`, `Modo: ${modo} · estilo: ${estilo ?? '-'} · movimento na festa: ${$('#mov').value}`, ...aparelhos.map(a => `${a.rot}: ${a.nome}, ${a.estado}, demora ${Math.round(a.demora || 0)} ms`), '', ...linhas].join('\n'), e.target);
+$('#copiaLog').onclick = e => copiaTexto([`Página v16 · ${navigator.userAgent}`, `Modo: ${modo} · estilo: ${estilo ?? '-'} · movimento na festa: ${$('#mov').value}`, ...aparelhos.map(a => `${a.rot}: ${a.nome}, ${a.estado}, demora ${Math.round(a.demora || 0)} ms`), '', ...linhas].join('\n'), e.target);
 $('#limpaLog').onclick = () => { linhas.length = 0; mostraLog(); };
 $('#detLog').ontoggle = mostraLog;
 if (!navigator.bluetooth) aviso('Este navegador não tem Bluetooth web. No iPhone, use o app Bluefy. No Android e no computador, use o Chrome.');
