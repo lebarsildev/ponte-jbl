@@ -39,7 +39,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Página v16. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<p class="mut">Página v17. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
 <div class="row"><button class="main" id="tudo">Conectar tudo</button></div>
 <p id="estTudo" role="status" class="mut" style="margin:10px 0"></p>
 <label><input type="checkbox" id="sozinho"> Conectar sozinho ao abrir a página</label>
@@ -271,11 +271,11 @@ class Aparelho {
       this.cortados++; log(`${this.rot}: mensagem cortada`); this.trata(q, q.slice(3)); }, 250);
   }
   trata(q, d) {
-    const cmd = q[1];
+    const cmd = q[1]; if (this.surdo) { this.surdo = false; log(`${this.rot}: voltou a responder`); }
     if (cmd !== 0x12 && !(cena && cmd === 0 && d[1] === 0)) log(`← ${this.rot}: ${hex(q)}`);   // 0x12 traz série e endereço
     this.tipos.add(cmd.toString(16).padStart(2, '0'));
     if (cmd === 0x32) this.leLuz(d);
-    const i = this.esperas.findIndex(w => cmd === w.resp || (cmd === 0 && d[0] === w.cmd && (w.resp === 0 || d[1] !== 0)));
+    const i = this.esperas.findIndex(w => (cmd !== 0 && cmd === w.resp) || (cmd === 0 && d[0] === w.cmd && (w.resp === 0 || d[1] !== 0)));
     if (i >= 0) { const w = this.esperas.splice(i, 1)[0]; w.fn(cmd === 0 && w.resp !== 0 ? null : d); }
   }
   leLuz(d) { const c = campos(d), l = {...(this.luz || {})};
@@ -298,8 +298,8 @@ class Aparelho {
   // Uma troca por vez; devolve os dados da resposta ou null.
   pede(cmd, dados=[], resp=0, limite=900) {
     const vez = this.trava.then(async () => {
-      let w, t;
-      const p = new Promise(fn => { w = {cmd, resp, fn}; this.esperas.push(w); t = setTimeout(() => fn(null), limite); });
+      let w, t; const cheio = limite; if (this.surdo) limite = resp ? 250 : 25;
+      const p = new Promise(fn => { w = {cmd, resp, fn}; this.esperas.push(w); t = setTimeout(() => { if (!this.surdo && this.estado === 'pronto' && cheio >= 800) { this.surdo = true; log(`${this.rot}: parou de responder; sigo enviando sem esperar`); } fn(null); }, limite); });
       try { await this.escreve(quadro(cmd, dados)); if (this.direta) this.leDireto(w); return await p; } catch (e) { log(`${this.rot}: ${e.message}`); return null; }
       finally { clearTimeout(t); this.esperas = this.esperas.filter(x => x !== w); }
     });
@@ -314,12 +314,14 @@ class Aparelho {
       await espera(30); if (this.esperas.includes(w) && b[0] === 0xAA) { this.buf = []; this.recebe(b); }
     } catch (e) { this.leitura = `falhou (${e.name})`; }
   }
+  // Sem resposta não é falha quando o aparelho só deixou de responder.
+  deu(x) { return this.surdo || !!(x && x[1] === 0); }
   async lerLuz() { return (await this.pede(0x31, [], 0x32)) !== null; }
   // Só o valor mais novo de cada chave é enviado, para não acumular atraso.
   poe(chave, q) { this.fila.delete(chave); this.fila.set(chave, q); if (!this.rodando) this.rodando = this.esvazia().finally(() => { this.rodando = null; }); }
   async esvazia() { while (this.fila.size) { const [k, q] = this.fila.entries().next().value; this.fila.delete(k);
     const r = await this.pede(q[1], [...q.slice(3)], 0, this.estado === 'mudo' ? 80 : 900);
-    if (k === 'efeito' && r && r[1] === 0) this.visto = q[q.length-1];
+    if (k === 'efeito' && this.deu(r)) this.visto = q[q.length-1];
     if (r && r[1] !== 0) { log(`${this.rot}: recusou ${hex(q)}`); this.recusou = true; if (k === 'efeito') this.fixo = false; desenha(); } } }
   aceita(p) { return (this.efeitos || (this.tipo === 'stick' ? EFEITOS_STICK : Object.keys(EFEITOS).map(Number))).includes(p); }
   get receita() { const l = RECEITAS[this.tipo]; let id; try { id = localStorage.getItem('receita:'+this.nome); } catch {} return l.find(x => x.id === id) || l[0]; }
@@ -329,6 +331,7 @@ class Aparelho {
     const ef = this.base || rc.ef;   // base: movimento escolhido no modo festa
     if (!this.fixo || (this.tipo === 'stick' && ef === 13 && t - (this.fixoEm || 0) > 10000)) { this.poe('efeito', qEfeito(ef)); this.fixo = true; this.fixoEm = t; }
     (rc.cor ? rc.cor(c) : [qCor(c)]).forEach((q, n) => this.poe('cor'+n, q));
+    this.ultCor = c; if (this.tipo === 'stick' && !this.visto) setTimeout(() => { if (this.ultCor === c && !cena && !apagado) this.poe('cor0', qCor(c)); }, 700);
   }
   efeito(p) {
     if (this.tipo === 'caixa') { if (p === 8) p = this.receita.ef; this.fixo = p !== 0; } else { if (p === 8) p = 13; this.fixo = p === 13; }
@@ -529,18 +532,19 @@ function paraMusica() { if (!som) return; paraPulso(); clearInterval(som.t); som
 /* Automático: deixa tudo igual, apaga e dá a largada em todos os Sticks no mesmo instante */
 let alinhador = null;
 async function mede(sticks) {
-  // Mede a demora de cada um, para o mais rápido esperar o mais lento.
-  for (const a of sticks) { const m = []; for (let i = 0; i < 3; i++) { const t = performance.now(); if (await a.pede(0x33, [0, 0x45, 1, +$('#intens').value])) m.push(performance.now() - t); }
-    a.demora = m.length ? m.sort((x, y) => x-y)[m.length >> 1] / 2 : 0; }
+  // Mede a demora de cada um, para o mais rápido esperar o mais lento. Se algum não responde, trata todos como iguais.
+  await Promise.all(sticks.map(async a => { const m = []; for (let i = 0; i < 3 && !a.surdo; i++) { const t = performance.now(); if (await a.pede(0x33, [0, 0x45, 1, +$('#intens').value])) m.push(performance.now() - t); }
+    a.demora = m.length ? m.sort((x, y) => x-y)[m.length >> 1] / 2 : 0; }));
+  if (sticks.some(a => a.surdo || !a.demora)) sticks.forEach(a => { a.demora = 0; });
 }
 async function largada(sticks, ef, pausa) {
   await mede(sticks);
   await Promise.all(sticks.map(a => a.pede(0x33, [0, 0x31, 1, 0]))); await espera(pausa);
   const max = Math.max(...sticks.map(a => a.demora));
   const rs = await Promise.all(sticks.map(async a => { await espera(max - a.demora); return a.pede(0x33, [0, 0x31, 1, ef]); }));
-  sticks.forEach((a, i) => { if (rs[i] && rs[i][1] === 0) a.visto = ef; });
+  sticks.forEach((a, i) => { if (a.deu(rs[i])) a.visto = ef; });
   log('Largada: ' + sticks.map(a => `${Math.round(a.demora)} ms`).join(' / '));
-  return sticks.filter((a, i) => !(rs[i] && rs[i][1] === 0));
+  return sticks.filter((a, i) => !a.deu(rs[i]));
 }
 /* Efeito manual: o mesmo em todos os Sticks, com largada conjunta. Só vale o último toque. */
 let pedido = 0, ocupado = false, apagado = false, estilo = null;
@@ -574,7 +578,7 @@ function rodaCena(k) { let n = 0;
   clearTimeout(cena); passo(); }
 async function vez() { const v = ++pedido; while (ocupado) { await espera(50); if (v !== pedido) return false; } return true; }
 async function conferirSticks(st, p) { const t = [];
-  for (const [i, a] of st.entries()) { a.luz = null; await a.lerLuz(); const e = a.luz?.efeito; t.push(`Stick ${i+1}: ${e === undefined ? 'não respondeu' : (EFEITOS[e] || 'efeito '+e) + (e === p ? ' ✓' : ' (deveria ser '+EFEITOS[p]+')')}`); }
+  for (const [i, a] of st.entries()) { if (a.surdo) { t.push(`Stick ${i+1}: comando enviado (não responde)`); continue; } a.luz = null; await a.lerLuz(); const e = a.luz?.efeito; t.push(`Stick ${i+1}: ${e === undefined ? 'não respondeu' : (EFEITOS[e] || 'efeito '+e) + (e === p ? ' ✓' : ' (deveria ser '+EFEITOS[p]+')')}`); }
   return t.join(' · ') + (st.length === 1 ? '. Só 1 Stick está conectado: o outro segue o show dele. Conecte os dois.' : ''); }
 async function efeitoSticks(p, cor) {
   const dizer = t => { $('#estManual').textContent = t; };
@@ -588,12 +592,12 @@ async function efeitoSticks(p, cor) {
       // Espera as consultas e usa só o que se mostrou sincronizado: cor parada e depois preto, juntos.
       await Promise.all(st.map(a => a.trava)); await mede(st); corAtual = corAtual || rgbDe(CORES.Laranja);
       const preto = [...qCor([0,0,0]).slice(3)], t = [];
-      const manda = async (l, d) => { for (let k = 0; k < 3 && l.length; k++) { const x = await junto(l, async a => { const y = await a.pede(0x33, d); t.push(`${a.rot} ${d[1].toString(16)} ${Math.round(performance.now() % 100000)} ms`); return y; }); l = l.filter((a, i) => !(x[i] && x[i][1] === 0)); } return l; };
+      const manda = async (l, d) => { for (let k = 0; k < 3 && l.length; k++) { const x = await junto(l, async a => { const y = await a.pede(0x33, d); t.push(`${a.rot} ${d[1].toString(16)} ${Math.round(performance.now() % 100000)} ms`); return y; }); l = l.filter((a, i) => !a.deu(x[i])); } return l; };
       if (!eraCena) await manda(st, [0, 0x31, 1, 13]); const faltou = await manda(st, preto);
       log('Apagar: confirmações ' + t.join(' / '));
       for (const a of st) { a.base = 13; a.fixo = true; a.visto = 13; }
       dizer(faltou.length ? `Não confirmou: ${faltou.map(a => a.rot).join(' e ')}. Toque em Apagar de novo.` : 'Sticks apagados.');
-      await espera(700); if (v === pedido) await Promise.all(st.map(a => a.lerLuz()));   // deixa no registro como cada um ficou
+      await espera(700); if (v === pedido) await Promise.all(st.filter(a => !a.surdo).map(a => a.lerLuz()));   // deixa no registro como cada um ficou
       return;
     }
     await largada(st, p, 300); await espera(500); dizer(await conferirSticks(st, p));
@@ -637,7 +641,7 @@ async function vigia() {
   const st = prontos('stick'); if (modo !== 'manual' || cena || ocupado || apagado || vigiando || st.length < 2) return;
   vigiando = true;
   try { const p0 = pedido, vistos = st.map(a => a.visto);
-   await Promise.all(st.map(a => { a.luz = null; return a.lerLuz(); }));
+   await Promise.all(st.map(a => { a.luz = null; return a.surdo ? null : a.lerLuz(); }));
    for (const [i, a] of st.entries()) {
     const antes = vistos[i], l = a.luz, e = l?.efeito;
     if (ocupado || modo !== 'manual' || p0 !== pedido || a.rodando || a.visto !== antes) return;
@@ -659,12 +663,12 @@ async function configuraESolta() {
     const e = a.tipo === 'caixa' ? (h === 'varia' ? 2 : a.receita.ef) : ef;
     const cmds = [qEfeito(e), ...(h === 'varia' ? [qValor(0x36, 0)] : a.tipo === 'caixa' && a.receita.cor ? a.receita.cor(rgbDe(h)) : [qCor(rgbDe(h))])];
     if (a.tipo === 'stick') cmds.push(qValor(0x45, +$('#intens').value), qValor(0x46, +$('#veloc').value));
-    for (const q of cmds) { const x = await a.pede(q[1], [...q.slice(3)], 0, a.estado === 'mudo' ? 200 : 900); if (a.estado === 'pronto' && !(x && x[1] === 0)) falhas.add(a); await espera(120); }
+    for (const q of cmds) { const x = await a.pede(q[1], [...q.slice(3)], 0, a.estado === 'mudo' ? 200 : 900); if (a.estado === 'pronto' && !a.deu(x)) falhas.add(a); await espera(120); }
   }
   if (sticks.length) { dizer('Preparando a largada…'); (await largada(sticks, ef, 700)).forEach(a => falhas.add(a)); }
   // Pergunta a cada Stick em que efeito ele ficou.
   await espera(1200); const conf = [];
-  for (const [i, a] of sticks.entries()) { a.luz = null; await a.lerLuz(); const e = a.luz?.efeito;
+  for (const [i, a] of sticks.entries()) { if (a.surdo) { conf.push(`Stick ${i+1}: comando enviado (não responde)`); continue; } a.luz = null; await a.lerLuz(); const e = a.luz?.efeito;
     conf.push(`Stick ${i+1}: ${e === undefined ? 'não informou o efeito' : (EFEITOS[e] || 'efeito '+e) + (e === ef ? ' ✓' : ' (deveria ser '+EFEITOS[ef]+')')}`);
     if (e !== undefined && e !== ef) falhas.add(a); }
   if (conf.length) log('Conferência: ' + conf.join(' · '));
@@ -714,7 +718,7 @@ async function testeGuiado() {
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [`Página v16 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v17 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
@@ -780,7 +784,7 @@ $('#veloc').oninput = e => prontos('stick').forEach(a => a.poe('v', qValor(0x46,
 document.querySelectorAll('[data-modo]').forEach(b => { b.onclick = () => trocaModo(b.dataset.modo); });
 $('#diag').onclick = diagnostico; $('#guiar').onclick = testeGuiado;
 $('#copiar').onclick = e => copiaTexto($('#rel').textContent, e.target);
-$('#copiaLog').onclick = e => copiaTexto([`Página v16 · ${navigator.userAgent}`, `Modo: ${modo} · estilo: ${estilo ?? '-'} · movimento na festa: ${$('#mov').value}`, ...aparelhos.map(a => `${a.rot}: ${a.nome}, ${a.estado}, demora ${Math.round(a.demora || 0)} ms`), '', ...linhas].join('\n'), e.target);
+$('#copiaLog').onclick = e => copiaTexto([`Página v17 · ${navigator.userAgent}`, `Modo: ${modo} · estilo: ${estilo ?? '-'} · movimento na festa: ${$('#mov').value}`, ...aparelhos.map(a => `${a.rot}: ${a.nome}, ${a.estado}${a.surdo ? ', sem resposta' : ''}, demora ${Math.round(a.demora || 0)} ms`), '', ...linhas].join('\n'), e.target);
 $('#limpaLog').onclick = () => { linhas.length = 0; mostraLog(); };
 $('#detLog').ontoggle = mostraLog;
 if (!navigator.bluetooth) aviso('Este navegador não tem Bluetooth web. No iPhone, use o app Bluefy. No Android e no computador, use o Chrome.');
