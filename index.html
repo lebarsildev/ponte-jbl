@@ -39,7 +39,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Página v14. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<p class="mut">Página v15. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
 <div class="row"><button class="main" id="addCaixa">Conectar a Encore</button><button class="main" id="addStick">Conectar o Stick</button></div>
 <label class="mut"><input type="checkbox" id="todos"> Mostrar todos os aparelhos Bluetooth (use se o seu não aparecer)</label>
 <div id="lista"></div>
@@ -143,7 +143,9 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 <div id="passo" hidden style="margin:12px 0"><p id="pergunta" role="status"></p><div class="row"><button id="sim">Sim</button><button id="outra">Mudou, mas com outras cores</button><button id="nao">Não mudou</button><button id="repete">Repetir</button></div></div>
 <div class="row" style="margin-top:10px"><button id="diag">Gerar relatório</button><button id="copiar" hidden>Copiar relatório</button></div>
 <pre id="rel" hidden></pre>
-<details style="margin-top:10px"><summary>Registro técnico</summary><pre id="log"></pre></details>
+<details id="detLog" style="margin-top:10px"><summary>Registro técnico</summary>
+<p class="mut" style="margin:10px 0">Mostra as últimas mensagens; o botão copia tudo. Não inclui o endereço nem o número de série.</p>
+<div class="row"><button id="copiaLog" class="main">Copiar registro</button><button id="limpaLog">Limpar</button></div><pre id="log"></pre></details>
 </section>
 </main>
 <script>
@@ -173,7 +175,12 @@ const RECEITAS = {
 function campos(d, i=1) { const o = {}; while (i+2 <= d.length) { const n = d[i+1]; o[d[i]] = [...d.slice(i+2, i+2+n)]; i += 2+n; } return o; }
 
 const linhas = [];
-function log(t) { linhas.push(new Date().toTimeString().slice(0,8)+' '+t); if (linhas.length > 300) linhas.shift(); $('#log').textContent = linhas.join('\n'); }
+function log(t) { const d = new Date(); linhas.push(d.toTimeString().slice(0,8)+'.'+String(d.getMilliseconds()).padStart(3,'0')+' '+t); if (linhas.length > 1500) linhas.splice(0, 300); if ($('#detLog').open) mostraLog(); }
+function mostraLog() { $('#log').textContent = linhas.slice(-300).join('\n'); }
+async function copiaTexto(t, b) { let ok = false;
+  try { await navigator.clipboard.writeText(t); ok = true; } catch {
+    const x = document.createElement('textarea'); x.value = t; x.style.cssText = 'position:fixed;opacity:0;font-size:16px'; document.body.append(x); x.focus(); x.select(); x.setSelectionRange(0, t.length); try { ok = document.execCommand('copy'); } catch {} x.remove(); }
+  const n = b.dataset.nome ||= b.textContent; b.textContent = ok ? 'Copiado ✓' : 'Não consegui copiar'; setTimeout(() => { b.textContent = n; }, 2000); }
 function aviso(t) { $('#aviso').hidden = !t; $('#aviso').textContent = t || ''; }
 
 class Aparelho {
@@ -187,7 +194,7 @@ class Aparelho {
     let info = await this.abre(sabido ? 3 : 6);
     // Mudo: solta a conexão (pode haver uma antiga presa) e tenta de novo, depois troca o jeito de escrever.
     if (!info && !sabido && ger === this.ger && !this.fim) {
-      this.testes.push('reconexão'); log(`${this.nome}: sem resposta, reconectando`);
+      this.testes.push('reconexão'); log(`${this.rot}: sem resposta, reconectando`);
       if (this.bt.gatt.connected) this.bt.gatt.disconnect();
       await espera(2000); if (ger !== this.ger || this.fim) return;
       info = await this.abre();
@@ -222,7 +229,7 @@ class Aparelho {
       const f = e => { this.eventos++; const v = e.target.value; if (!v) return; const b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength); this.recebidos += b.length; this.recebe(b); };
       c.addEventListener('characteristicvaluechanged', f); this.ouvidos.push([c, f]);
       try { await c.startNotifications(); this.escutas.push(curto(c) + ' ok'); }
-      catch (e) { this.escutas.push(`${curto(c)} falhou (${e.name})`); log(`${this.nome}: escuta ${curto(c)}: ${e.name}: ${e.message}`); }
+      catch (e) { this.escutas.push(`${curto(c)} falhou (${e.name})`); log(`${this.rot}: escuta ${curto(c)}: ${e.name}: ${e.message}`); }
     }
     this.rx = cs.find(c => c.uuid === RX) || cs[0];
     let info = null;
@@ -231,12 +238,12 @@ class Aparelho {
     return info;
   }
   solta() { this.ouvidos.splice(0).forEach(([c, f]) => c.removeEventListener('characteristicvaluechanged', f)); }
-  muda(e) { this.estado = e; log(`${this.nome}: ${e}`); desenha(); }
+  muda(e) { this.estado = e; log(`${this.rot}: ${e}`); desenha(); }
   async caiu() {
     clearInterval(this.bat); this.esperas.splice(0).forEach(w => w.fn(null)); this.fila.clear();
     if (this.fim || this.estado === 'conectando' || this.estado === 'reconectando') return;
     for (let i = 0; i < 5 && !this.fim; i++) { this.muda('reconectando'); await espera(1500*(i+1)); if (this.fim) return;
-      try { this.estado = 'conectando'; await this.conectar(); return; } catch (e) { log(`${this.nome}: ${e.message}`); } }
+      try { this.estado = 'conectando'; await this.conectar(); return; } catch (e) { log(`${this.rot}: ${e.message}`); } }
     if (!this.fim) this.muda('desconectado');
   }
   sair() { this.fim = true; clearInterval(this.bat); this.solta(); if (this.bt.gatt.connected) this.bt.gatt.disconnect(); }
@@ -254,11 +261,11 @@ class Aparelho {
     }
     // Quadro cortado: se o resto não vier, usa o que chegou e libera a leitura dos próximos.
     if (this.buf.length) this.corte = setTimeout(() => { const q = this.buf.splice(0); if (q.length < 3) return;
-      this.cortados++; log(`${this.nome}: mensagem cortada`); this.trata(q, q.slice(3)); }, 250);
+      this.cortados++; log(`${this.rot}: mensagem cortada`); this.trata(q, q.slice(3)); }, 250);
   }
   trata(q, d) {
     const cmd = q[1];
-    if (cmd !== 0x12) log(`← ${this.nome}: ${hex(q)}`);   // 0x12 traz série e endereço
+    if (cmd !== 0x12 && !(cena && cmd === 0 && d[1] === 0)) log(`← ${this.rot}: ${hex(q)}`);   // 0x12 traz série e endereço
     this.tipos.add(cmd.toString(16).padStart(2, '0'));
     if (cmd === 0x32) this.leLuz(d);
     const i = this.esperas.findIndex(w => cmd === w.resp || (cmd === 0 && d[0] === w.cmd && (w.resp === 0 || d[1] !== 0)));
@@ -272,7 +279,7 @@ class Aparelho {
     if (l.efeito === undefined && !l.cor) return;
     this.luz = l; if (this.tipo === 'caixa') espelhar(l); }
   async escreve(b) {
-    if (b[1] !== 0xEA) log(`→ ${this.nome}: ${hex(b)}`);
+    if (b[1] !== 0xEA && !(cena && b[4] === 0x36)) log(`→ ${this.rot}: ${hex(b)}`);
     const p = this.tx.properties, conf = p.write && !this.semConf;   // o Bluefy (iPhone) pode só ter writeValue
     try {
       if (conf && this.tx.writeValueWithResponse) await this.tx.writeValueWithResponse(b);
@@ -286,7 +293,7 @@ class Aparelho {
     const vez = this.trava.then(async () => {
       let w, t;
       const p = new Promise(fn => { w = {cmd, resp, fn}; this.esperas.push(w); t = setTimeout(() => fn(null), limite); });
-      try { await this.escreve(quadro(cmd, dados)); if (this.direta) this.leDireto(w); return await p; } catch (e) { log(`${this.nome}: ${e.message}`); return null; }
+      try { await this.escreve(quadro(cmd, dados)); if (this.direta) this.leDireto(w); return await p; } catch (e) { log(`${this.rot}: ${e.message}`); return null; }
       finally { clearTimeout(t); this.esperas = this.esperas.filter(x => x !== w); }
     });
     this.trava = vez.catch(() => {}); return vez;
@@ -306,7 +313,7 @@ class Aparelho {
   async esvazia() { while (this.fila.size) { const [k, q] = this.fila.entries().next().value; this.fila.delete(k);
     const r = await this.pede(q[1], [...q.slice(3)], 0, this.estado === 'mudo' ? 80 : 900);
     if (k === 'efeito' && r && r[1] === 0) this.visto = q[q.length-1];
-    if (r && r[1] !== 0) { log(`${this.nome}: recusou ${hex(q)}`); this.recusou = true; if (k === 'efeito') this.fixo = false; desenha(); } } }
+    if (r && r[1] !== 0) { log(`${this.rot}: recusou ${hex(q)}`); this.recusou = true; if (k === 'efeito') this.fixo = false; desenha(); } } }
   aceita(p) { return (this.efeitos || (this.tipo === 'stick' ? EFEITOS_STICK : Object.keys(EFEITOS).map(Number))).includes(p); }
   get receita() { const l = RECEITAS[this.tipo]; let id; try { id = localStorage.getItem('receita:'+this.nome); } catch {} return l.find(x => x.id === id) || l[0]; }
   cor(c) {
@@ -318,7 +325,7 @@ class Aparelho {
   }
   efeito(p) {
     if (this.tipo === 'caixa') { if (p === 8) p = this.receita.ef; this.fixo = p !== 0; } else { if (p === 8) p = 13; this.fixo = p === 13; }
-    if (p === 0 || this.aceita(p)) this.poe('efeito', qEfeito(p)); else log(`${this.nome}: não tem o efeito ${EFEITOS[p]}`);
+    if (p === 0 || this.aceita(p)) this.poe('efeito', qEfeito(p)); else log(`${this.rot}: não tem o efeito ${EFEITOS[p]}`);
   }
 }
 
@@ -344,8 +351,8 @@ async function adicionar(tipo) {
     else if (/adapter|not available|globally disabled/i.test(e.message)) aviso('Bluetooth desligado ou ausente neste aparelho. Ligue-o e tente de novo.');
     return; }
   if (aparelhos.some(x => x.bt.id === bt.id)) return aviso('Esse aparelho já está na lista.');
-  const a = new Aparelho(bt, tipo); aparelhos.push(a); desenha();
-  try { await a.conectar(); if (modo === 'festa') iniciaFesta(); else if (tipo === 'stick' && modo === 'manual' && estilo !== null && prontos('stick').length > 1) { if (CENAS[estilo]) iniciaCena(estilo); else efeitoSticks(estilo); } } catch (e) { log(`${a.nome}: ${e.name}: ${e.message}`); a.sair();
+  const a = new Aparelho(bt, tipo); a.num = Math.max(0, ...aparelhos.filter(x => x.tipo === tipo).map(x => x.num)) + 1; a.rot = (tipo === 'stick' ? 'Stick ' : 'Caixa ') + a.num; aparelhos.push(a); desenha();
+  try { await a.conectar(); if (modo === 'festa') iniciaFesta(); else if (tipo === 'stick' && modo === 'manual' && estilo !== null && prontos('stick').length > 1) { if (CENAS[estilo]) iniciaCena(estilo); else efeitoSticks(estilo); } } catch (e) { log(`${a.rot}: ${e.name}: ${e.message}`); a.sair();
     if (aparelhos.includes(a)) aparelhos.splice(aparelhos.indexOf(a), 1); desenha();
     aviso(e.name === 'NotFoundError' ? `${a.nome} não mostrou o serviço de controle. Se ela estiver ligada ao áudio deste aparelho, desconecte nas configurações de Bluetooth e tente de novo.`
       : `Não consegui conectar em ${a.nome}. Feche o app JBL no celular, chegue mais perto e tente de novo.`); }
@@ -529,19 +536,23 @@ async function conferirSticks(st, p) { const t = [];
   return t.join(' · ') + (st.length === 1 ? '. Só 1 Stick está conectado: o outro segue o show dele. Conecte os dois.' : ''); }
 async function efeitoSticks(p, cor) {
   const dizer = t => { $('#estManual').textContent = t; };
-  if (!await vez()) return; const st = prontos('stick'); if (!st.length) return dizer('Conecte os Sticks antes.');
-  ocupado = true; paraCena(!p); marca(p); if (cor) corAtual = cor;
+  if (!await vez()) return; const v = pedido, st = prontos('stick'), eraCena = !!cena; if (!st.length) return dizer('Conecte os Sticks antes.');
+  ocupado = true; paraCena(!p); marca(p); log(`Toque: ${p ? EFEITOS[p] : 'Apagar'}`); if (cor) corAtual = cor;
   try {
     dizer(p ? 'Alinhando…' : 'Apagando…'); apagado = !p;
-    for (const a of st) { a.base = p; a.fixo = !!p; if (p && corAtual) a.poe('cor0', qCor(corAtual)); }
+    for (const a of st) { a.base = p || 13; a.fixo = true; if (p && corAtual) a.poe('cor0', qCor(corAtual)); }
     await Promise.all(st.map(a => a.rodando));
     if (!p) {
-      // Espera qualquer consulta terminar, escurece todos no mesmo instante e só depois desliga.
+      // Espera as consultas e usa só o que se mostrou sincronizado: cor parada e depois preto, juntos.
       await Promise.all(st.map(a => a.trava)); await mede(st); corAtual = corAtual || rgbDe(CORES.Laranja);
-      await junto(st, a => a.pede(0x33, [...qCor([0,0,0]).slice(3)])); await espera(300);
-      const r = await junto(st, a => a.pede(0x33, [0, 0x31, 1, 0]));
-      await junto(st.filter((a, i) => !(r[i] && r[i][1] === 0)), a => a.pede(0x33, [0, 0x31, 1, 0]));   // insiste em quem não confirmou
-      st.forEach(a => { a.visto = 0; }); return dizer('Sticks apagados.');
+      const preto = [...qCor([0,0,0]).slice(3)], t = [];
+      const manda = async (l, d) => { for (let k = 0; k < 3 && l.length; k++) { const x = await junto(l, async a => { const y = await a.pede(0x33, d); t.push(`${a.rot} ${d[1].toString(16)} ${Math.round(performance.now() % 100000)} ms`); return y; }); l = l.filter((a, i) => !(x[i] && x[i][1] === 0)); } return l; };
+      if (!eraCena) await manda(st, [0, 0x31, 1, 13]); const faltou = await manda(st, preto);
+      log('Apagar: confirmações ' + t.join(' / '));
+      for (const a of st) { a.base = 13; a.fixo = true; a.visto = 13; }
+      dizer(faltou.length ? `Não confirmou: ${faltou.map(a => a.rot).join(' e ')}. Toque em Apagar de novo.` : 'Sticks apagados.');
+      await espera(700); if (v === pedido) await Promise.all(st.map(a => a.lerLuz()));   // deixa no registro como cada um ficou
+      return;
     }
     await largada(st, p, 300); await espera(500); dizer(await conferirSticks(st, p));
   } finally { ocupado = false; }
@@ -549,7 +560,7 @@ async function efeitoSticks(p, cor) {
 async function iniciaCena(id) {
   const k = CENAS[id], dizer = t => { $('#estManual').textContent = t; };
   if (!await vez()) return; const st = prontos('stick'); if (!st.length) return dizer('Conecte os Sticks antes.');
-  ocupado = true; paraCena(); marca(id); apagado = false; corAtual = corAtual || rgbDe(CORES.Laranja);
+  ocupado = true; paraCena(); marca(id); log('Toque: ' + k.nome); apagado = false; corAtual = corAtual || rgbDe(CORES.Laranja);
   try {
     dizer('Alinhando…');
     for (const a of st) { a.base = 13; a.fixo = true; a.poe('cor0', qCor(corAtual)); }
@@ -559,7 +570,7 @@ async function iniciaCena(id) {
     dizer(`${k.nome}: ${st.length} Stick${st.length > 1 ? 's' : ''}. Deixe a página aberta.`);
   } finally { ocupado = false; }
 }
-function tocaCor(h) { if (apagado) { apagado = false; marca(null); prontos('stick').forEach(a => { a.base = 0; a.fixo = false; }); } corEmTodos(h); }
+function tocaCor(h) { if (apagado) { apagado = false; marca(null); } corEmTodos(h); }
 /* Sequência: passa por todos os estilos em ordem sorteada antes de repetir. Vale em Cor e efeito e no Modo festa. */
 let relSeq = null, saco = [], ultEstilo = null;
 const CALMOS = ['respirar','onda','mar','sol','vela','arco'];
@@ -590,7 +601,7 @@ async function vigia() {
     if (ocupado || modo !== 'manual' || p0 !== pedido || a.rodando || a.visto !== antes) return;
     if (e === undefined || e === antes) continue;
     a.visto = e; if (antes === undefined) continue;
-    log(`${a.nome}: efeito trocado no botão para ${EFEITOS[e] || e}`);
+    log(`${a.rot}: efeito trocado no botão para ${EFEITOS[e] || e}`);
     if (e >= 9 && e <= 13) { efeitoSticks(e, l.cor); return; }
     if (e) $('#estManual').textContent = `Um Stick foi para ${EFEITOS[e] || 'o efeito '+e}, que mistura desenhos e não fica igual nos dois. Escolha um efeito da lista.`;
   } } finally { vigiando = false; }
@@ -661,7 +672,7 @@ async function testeGuiado() {
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [`Página v14 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v15 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
@@ -722,7 +733,10 @@ document.querySelectorAll('[data-tras]').forEach(b => { b.onclick = () => pronto
 $('#veloc').oninput = e => prontos('stick').forEach(a => a.poe('v', qValor(0x46, +e.target.value)));
 document.querySelectorAll('[data-modo]').forEach(b => { b.onclick = () => trocaModo(b.dataset.modo); });
 $('#diag').onclick = diagnostico; $('#guiar').onclick = testeGuiado;
-$('#copiar').onclick = async () => { try { await navigator.clipboard.writeText($('#rel').textContent); $('#copiar').textContent = 'Copiado'; } catch { getSelection().selectAllChildren($('#rel')); } };
+$('#copiar').onclick = e => copiaTexto($('#rel').textContent, e.target);
+$('#copiaLog').onclick = e => copiaTexto([`Página v15 · ${navigator.userAgent}`, `Modo: ${modo} · estilo: ${estilo ?? '-'} · movimento na festa: ${$('#mov').value}`, ...aparelhos.map(a => `${a.rot}: ${a.nome}, ${a.estado}, demora ${Math.round(a.demora || 0)} ms`), '', ...linhas].join('\n'), e.target);
+$('#limpaLog').onclick = () => { linhas.length = 0; mostraLog(); };
+$('#detLog').ontoggle = mostraLog;
 if (!navigator.bluetooth) aviso('Este navegador não tem Bluetooth web. No iPhone, use o app Bluefy. No Android e no computador, use o Chrome.');
 </script>
 </body></html>
