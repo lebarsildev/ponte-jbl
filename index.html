@@ -39,7 +39,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Página v17. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<p class="mut">Página v18. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
 <div class="row"><button class="main" id="tudo">Conectar tudo</button></div>
 <p id="estTudo" role="status" class="mut" style="margin:10px 0"></p>
 <label><input type="checkbox" id="sozinho"> Conectar sozinho ao abrir a página</label>
@@ -83,7 +83,8 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 <label style="margin-top:14px"><input type="checkbox" id="corSo"> Mudar a cor sozinha, aleatoriamente</label>
 <label id="corSoTempo" hidden>Nova cor a cada <b id="corSegs">4</b> s<input type="range" id="corInter" min="1" max="15" value="4"></label>
 <p style="margin:14px 0 8px">Efeito dos Sticks <span class="mut">(todos começam juntos)</span></p><div class="row" id="efSticks"></div>
-<p style="margin:14px 0 8px">Estilos comandados pela página <span class="mut">(deixe-a aberta)</span></p><div class="row" id="cenas"></div>
+<div id="cenasTodas"><p style="margin:14px 0 8px">Estilos coloridos <span class="mut">(cores próprias; deixe a página aberta)</span></p><div class="row" id="cenasCor"></div>
+<p style="margin:14px 0 8px">Estilos com a sua cor <span class="mut">(deixe a página aberta)</span></p><div class="row" id="cenas"></div></div>
 <p id="estManual" role="status" style="margin-top:10px"></p>
 <p style="margin:14px 0 8px">Efeito da caixa</p><div class="row" id="efeitos"></div>
 </div>
@@ -127,7 +128,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 <div id="seqOpc" hidden>
 <label>Novo estilo a cada <b id="seqSegs">60 s</b><input type="range" id="seqInter" min="15" max="300" step="15" value="60"></label>
 <label for="seqQuais">Quais estilos</label>
-<select id="seqQuais"><option value="todos">Todos</option><option value="iguais">Só os iguais nos dois Sticks</option><option value="calmos">Só os calmos</option></select>
+<select id="seqQuais"><option value="todos">Todos</option><option value="iguais">Só os iguais nos dois Sticks</option><option value="calmos">Só os calmos</option><option value="cores">Só os coloridos</option></select>
 <p id="estSeq" role="status" style="margin-top:12px"></p>
 </div>
 </section>
@@ -562,7 +563,18 @@ const CENAS = {
   coracao: {nome:'Coração', ms:200, cor:n => escala([255,0,40], [1,0.3,0.8,0.25,0.15,0.1,0.1,0.1][n % 8])},
   mar: {nome:'Mar', suave:true, lados:true, ms:200, cor:(n, i) => mistura([0,40,255], [0,255,200], 0.5 + 0.5*Math.sin(2*Math.PI*(n/30 + i/4)))},
   sol: {nome:'Pôr do sol', suave:true, ms:250, cor:n => degrade([[255,120,0],[255,30,40],[200,0,140],[90,0,200]], n/60)},
-  champanhe: {nome:'Champanhe', min:300, ms:300, cor:(n, i, c, a) => escala(mistura([255,160,40], [255,240,200], (a-0.55)/0.45), a)} };
+  champanhe: {nome:'Champanhe', min:300, ms:300, cor:(n, i, c, a) => escala(mistura([255,160,40], [255,240,200], (a-0.55)/0.45), a)},
+  // Lava: as cores sobem e descem num ritmo irregular, como bolhas.
+  lava: {nome:'Lava', suave:true, ms:200, cor:n => degrade([[110,0,0],[230,10,0],[255,60,0],[255,140,0],[255,35,0]], 1 + n/34 + 0.3*Math.sin(n/9))},
+  fogo: {nome:'Fogo', min:200, ms:200, cor:(n, i, c, a) => escala(mistura([255,30,0], [255,150,10], (a-0.55)/0.45), a)},
+  aurora: {nome:'Aurora', suave:true, ms:250, cor:n => degrade([[0,255,90],[0,230,200],[40,90,255],[150,0,255]], n/40 + 0.15*Math.sin(n/11) + 0.15)},
+  galaxia: {nome:'Galáxia', suave:true, ms:250, cor:n => degrade([[20,0,120],[90,0,255],[220,0,200],[60,60,255]], n/36)},
+  tropical: {nome:'Tropical', suave:true, ms:250, cor:n => degrade([[255,0,110],[255,110,0],[255,210,0],[0,230,170]], n/32)},
+  floresta: {nome:'Floresta', suave:true, ms:250, cor:n => degrade([[0,90,20],[0,200,40],[130,255,0],[0,150,90]], n/40)},
+  gelo: {nome:'Gelo', suave:true, ms:250, cor:n => degrade([[0,70,255],[0,190,255],[190,240,255]], n/30)},
+  algodao: {nome:'Algodão-doce', suave:true, ms:250, cor:n => degrade([[255,60,160],[190,90,255],[70,170,255]], n/30)},
+  carnaval: {nome:'Carnaval', min:400, ms:600, cor:n => [[255,0,120],[255,210,0],[0,220,60],[0,120,255],[255,90,0],[170,0,255]][n % 6]},
+  brasil: {nome:'Brasil', min:500, ms:900, cor:n => [[0,200,50],[255,210,0],[0,50,255]][n % 3]} };
 function mistura(x, y, f) { return x.map((v, k) => Math.round(v + (y[k]-v)*f)); }
 // Vai e volta pelas cores da lista.
 function degrade(l, t) { const u = t % 2, p = (u < 1 ? u : 2-u)*(l.length-1), k = Math.min(Math.floor(p), l.length-2); return mistura(l[k], l[k+1], p-k); }
@@ -619,9 +631,10 @@ async function iniciaCena(id) {
 function tocaCor(h) { if (apagado) { apagado = false; marca(null); } corEmTodos(h); }
 /* Sequência: passa por todos os estilos em ordem sorteada antes de repetir. Vale em Cor e efeito e no Modo festa. */
 let relSeq = null, saco = [], ultEstilo = null;
-const CALMOS = ['respirar','onda','mar','sol','vela','arco'];
+const CALMOS = ['respirar','onda','mar','sol','vela','arco','lava','aurora','galaxia','floresta','gelo','algodao'];
+const COM_COR = ['pulsar','switch','alternar','respirar','duas','onda'];   // usam a cor escolhida; os demais têm cores próprias
 function proximoEstilo() {
-  const q = $('#seqQuais').value, l = q === 'calmos' ? CALMOS : [...Object.keys(CENAS).filter(id => q !== 'iguais' || !CENAS[id].lados), 10, 9, 11];
+  const q = $('#seqQuais').value, l = q === 'calmos' ? CALMOS : q === 'cores' ? Object.keys(CENAS).filter(id => !COM_COR.includes(id)) : [...Object.keys(CENAS).filter(id => q !== 'iguais' || !CENAS[id].lados), 10, 9, 11];
   saco = saco.filter(x => l.includes(x));
   if (!saco.length) { saco = [...l]; for (let i = saco.length-1; i > 0; i--) { const j = Math.floor(Math.random()*(i+1)); [saco[i], saco[j]] = [saco[j], saco[i]]; } if (saco.at(-1) === ultEstilo) saco.reverse(); }
   return ultEstilo = saco.pop(); }
@@ -718,7 +731,7 @@ async function testeGuiado() {
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [`Página v17 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v18 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
@@ -742,7 +755,7 @@ for (const [n, h] of Object.entries(CORES)) { const b = document.createElement('
 for (const p of [0,1,2,3,4,5,6]) { const b = document.createElement('button'); b.textContent = p ? EFEITOS[p] : 'Apagar'; b.onclick = () => prontos('caixa').forEach(a => a.efeito(p)); $('#efeitos').append(b); }
 const botao = (pai, nome, id, faz) => { const b = document.createElement('button'); b.textContent = nome; b.dataset.estilo = id; b.setAttribute('aria-pressed', false); b.onclick = faz; $(pai).append(b); };
 for (const p of [0,13,10,9,11]) botao('#efSticks', p ? EFEITOS[p] : 'Apagar', p, () => efeitoSticks(p));
-for (const id in CENAS) botao('#cenas', CENAS[id].nome, id, () => iniciaCena(id));
+for (const id in CENAS) botao(COM_COR.includes(id) ? '#cenas' : '#cenasCor', CENAS[id].nome, id, () => iniciaCena(id));
 for (const id in CENAS) $('#mov').append(new Option(CENAS[id].nome, id));
 for (const p of [13,10,9,11]) $('#mov').append(new Option(EFEITOS[p], p));
 $('#seq').onchange = $('#seqQuais').onchange = () => { saco = []; sequencia(true); };
@@ -784,7 +797,7 @@ $('#veloc').oninput = e => prontos('stick').forEach(a => a.poe('v', qValor(0x46,
 document.querySelectorAll('[data-modo]').forEach(b => { b.onclick = () => trocaModo(b.dataset.modo); });
 $('#diag').onclick = diagnostico; $('#guiar').onclick = testeGuiado;
 $('#copiar').onclick = e => copiaTexto($('#rel').textContent, e.target);
-$('#copiaLog').onclick = e => copiaTexto([`Página v17 · ${navigator.userAgent}`, `Modo: ${modo} · estilo: ${estilo ?? '-'} · movimento na festa: ${$('#mov').value}`, ...aparelhos.map(a => `${a.rot}: ${a.nome}, ${a.estado}${a.surdo ? ', sem resposta' : ''}, demora ${Math.round(a.demora || 0)} ms`), '', ...linhas].join('\n'), e.target);
+$('#copiaLog').onclick = e => copiaTexto([`Página v18 · ${navigator.userAgent}`, `Modo: ${modo} · estilo: ${estilo ?? '-'} · movimento na festa: ${$('#mov').value}`, ...aparelhos.map(a => `${a.rot}: ${a.nome}, ${a.estado}${a.surdo ? ', sem resposta' : ''}, demora ${Math.round(a.demora || 0)} ms`), '', ...linhas].join('\n'), e.target);
 $('#limpaLog').onclick = () => { linhas.length = 0; mostraLog(); };
 $('#detLog').ontoggle = mostraLog;
 if (!navigator.bluetooth) aviso('Este navegador não tem Bluetooth web. No iPhone, use o app Bluefy. No Android e no computador, use o Chrome.');
