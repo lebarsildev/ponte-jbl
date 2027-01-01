@@ -39,7 +39,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 
 <section>
 <h2>1. Conectar</h2>
-<p class="mut">Página v9. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
+<p class="mut">Página v10. Antes: feche por completo o app JBL PartyBox no celular, porque cada aparelho aceita só um controle por vez. No computador, toque a música por outro aparelho.</p>
 <div class="row"><button class="main" id="addCaixa">Conectar a Encore</button><button class="main" id="addStick">Conectar o Stick</button></div>
 <label class="mut"><input type="checkbox" id="todos"> Mostrar todos os aparelhos Bluetooth (use se o seu não aparecer)</label>
 <div id="lista"></div>
@@ -58,12 +58,15 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.45 ui-monospace,Conso
 <div data-painel="auto" hidden>
 <p class="mut" style="margin-top:12px">Conecte todos os Sticks antes. Eles recebem o mesmo efeito, cor e velocidade, e começam no mesmo instante.</p>
 <label for="autoEf">Efeito dos Sticks</label>
-<select id="autoEf"><option value="10">Bounce</option><option value="9">Loop</option><option value="11">Trim</option><option value="12">Switch</option><option value="2">Neon</option></select>
+<select id="autoEf"><option value="10">Bounce</option><option value="9">Loop</option><option value="11">Trim</option><option value="12">Switch</option></select>
+<p class="mut" style="margin:6px 0 0">O Neon não aparece aqui porque parece misturar vários movimentos, e cada Stick acaba em um diferente.</p>
 <label for="autoCor" style="margin-top:12px">Cor</label>
 <select id="autoCor"><option value="varia">Várias cores (o show de cada aparelho)</option></select>
 <label style="margin-top:12px"><input type="checkbox" id="realinha"> Continuar conectado e realinhar os Sticks a cada 20 s (deixe a página aberta)</label>
 <div class="row" style="margin-top:12px"><button class="main" id="autoVai">Configurar e soltar</button></div>
 <p id="estAuto" role="status" style="margin-top:12px"></p>
+<p class="mut">Se os movimentos ficarem diferentes depois, conecte os Sticks de novo e toque em <b>Conferir efeito</b> antes de mudar qualquer coisa.</p>
+<div class="row"><button id="confere">Conferir efeito</button></div>
 </div>
 
 <div data-painel="manual">
@@ -453,13 +456,19 @@ async function configuraESolta() {
     for (const q of cmds) { const x = await a.pede(q[1], [...q.slice(3)], 0, a.estado === 'mudo' ? 200 : 900); if (a.estado === 'pronto' && !(x && x[1] === 0)) falhas.add(a); await espera(120); }
   }
   if (sticks.length) { dizer('Preparando a largada…'); (await largada(sticks, ef, 700)).forEach(a => falhas.add(a)); }
+  // Pergunta a cada Stick em que efeito ele ficou.
+  await espera(1200); const conf = [];
+  for (const [i, a] of sticks.entries()) { a.luz = null; await a.lerLuz(); const e = a.luz?.efeito;
+    conf.push(`Stick ${i+1}: ${e === undefined ? 'não informou o efeito' : (EFEITOS[e] || 'efeito '+e) + (e === ef ? ' ✓' : ' (deveria ser '+EFEITOS[ef]+')')}`);
+    if (e !== undefined && e !== ef) falhas.add(a); }
+  if (conf.length) log('Conferência: ' + conf.join(' · '));
   const feitos = ps.filter(a => !falhas.has(a) && a.bt.gatt.connected), ficar = $('#realinha').checked && sticks.length > 1 && !falhas.size;
   if (ficar) alinhador = setInterval(() => { const v = prontos('stick'); if (v.length > 1) largada(v, ef, 60); }, 20000);
   else { await espera(300); feitos.forEach(a => { a.sair(); aparelhos.splice(aparelhos.indexOf(a), 1); }); }
   desenha(); $('#autoVai').disabled = false;
   const n = feitos.filter(a => a.tipo === 'stick').length;
   dizer((feitos.length ? `Pronto: ${n} Stick${n === 1 ? '' : 's'}${feitos.length > n ? ' e a caixa' : ''}. ` + (ficar ? 'Deixe a página aberta para manter o alinhamento.' : 'Pode fechar a página.') : '')
-    + (n === 1 ? ' Só um Stick estava conectado: para começarem juntos, conecte todos antes.' : '') + (falhas.size ? ` Não confirmou: ${[...falhas].map(a => a.nome).join(' e ')}. Tente de novo.` : ''));
+    + (n === 1 ? ' Só um Stick estava conectado: para começarem juntos, conecte todos antes.' : '') + (conf.length ? ' ' + conf.join(' · ') + '.' : '') + (falhas.size ? ` Não confirmou: ${[...falhas].map(a => a.nome).join(' e ')}. Tente de novo.` : ''));
 }
 function trocaModo(m) { modo = m; voltaEspelho++; paraAlinhador(); paraMusica(); clearInterval(relogio);
   document.querySelectorAll('[data-modo]').forEach(b => b.setAttribute('aria-pressed', b.dataset.modo === m));
@@ -499,7 +508,7 @@ async function testeGuiado() {
 /* Diagnóstico: só pedidos de leitura */
 const RECURSOS = {0xA6:'palco PartyLight',0xA8:'TWS entre modelos',0xB0:'LE Audio'};
 async function diagnostico() {
-  const r = [`Página v9 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
+  const r = [`Página v10 · ${/bluefy/i.test(navigator.userAgent) ? 'Bluefy' : navigator.userAgent.slice(0, 110)}`], ps = prontos(); if (!ps.length) return aviso('Conecte pelo menos um aparelho antes.');
   aviso(''); $('#diag').disabled = true;
   for (const a of ps) {
     r.push(`${a.tipo === 'stick' ? 'STICK' : 'CAIXA'}: ${a.nome}`);
@@ -529,6 +538,9 @@ $('#adi').oninput = e => { $('#adiv').textContent = e.target.value; try { localS
 try { const v = localStorage.getItem('adi'); if (v !== null) { $('#adi').value = v; $('#adiv').textContent = $('#adi').value; } } catch {}
 for (const [n, h] of Object.entries(CORES)) $('#autoCor').append(new Option(n, h));
 $('#autoVai').onclick = configuraESolta;
+$('#confere').onclick = async () => { const v = prontos('stick'), t = []; if (!v.length) { $('#estAuto').textContent = 'Conecte os Sticks antes.'; return; }
+  for (const [i, a] of v.entries()) { a.luz = null; await a.lerLuz(); const l = a.luz; t.push(`Stick ${i+1}: ${l ? (EFEITOS[l.efeito] || 'efeito '+l.efeito) + (l.cor ? ', cor '+hex(l.cor) : '') : 'sem resposta'}`); }
+  $('#estAuto').textContent = 'Agora: ' + t.join(' · '); };
 $('#sorteia').onclick = () => { const h = corAleatoria(); $('#livre').value = h; corEmTodos(h); };
 $('#limpar').onclick = () => { minhas = []; guarda(); };
 $('#inter').oninput = e => { $('#segs').textContent = e.target.value.replace('.', ','); if (modo === 'festa') rodaFesta(); };
